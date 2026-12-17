@@ -12,7 +12,7 @@
 
 import { booleanOption } from "../shared/cell.ts";
 import { MODES } from "../shared/compile.ts";
-import { escapeAttribute, jsonForScript, type Analysis } from "./transform.ts";
+import { escapeAttribute, jsonForScript, type Analysis, type CompiledPiece } from "./transform.ts";
 
 /** A unit as core sends it (`options.units`); only the fields used here. */
 export interface WireUnit {
@@ -46,15 +46,14 @@ export function ownedCellUnits(units: readonly WireUnit[]): WireUnit[] {
   return units.filter((u) => u.owned && u.kind === "cell");
 }
 
-function outputHtml(analysis: Analysis, i: number): string {
-  const { cells, parsed, keys, compiled } = analysis;
-  const result = compiled[i];
+function outputHtml(analysis: Analysis, i: number, piece: CompiledPiece): string {
+  const { cells, parsed } = analysis;
   const mode = MODES[cells[i].language];
   const attrs =
-    `data-ojs-key="${escapeAttribute(keys[i])}" data-ojs-mode="${mode}" ` +
+    `data-ojs-key="${escapeAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
     `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +
     `data-ojs-output="${booleanOption(parsed[i].options, "output", true)}"`;
-  const def = result.ok ? jsonForScript(result.definition) : "null";
+  const def = piece.compiled.ok ? jsonForScript(piece.compiled.definition) : "null";
   return (
     `<div class="ojs-cell" ${attrs}><div class="ojs-output"></div>` +
     `<script type="application/json" class="ojs-def">${def}</script></div>`
@@ -80,20 +79,32 @@ export function buildNotebook(analysis: Analysis, units: readonly WireUnit[], fi
         `the scanners disagree, so no record can be built`,
     );
   }
-  const cells = analysis.cells.map((cell, i) => ({
-    cell_type: "code",
-    id: String(i + 1),
-    execution_count: i + 1,
-    metadata: { quarto: { unit: i + 1, language: cell.language, file, line: owned[i].line } },
-    source: asLines(cell.source),
-    outputs: [
-      {
-        output_type: "display_data",
-        data: { "text/html": asLines(outputHtml(analysis, i)) },
-        metadata: {},
+  const cells = analysis.cells.map((cell, i) => {
+    const pieces = analysis.pieces[i];
+    return {
+      cell_type: "code",
+      id: String(i + 1),
+      execution_count: i + 1,
+      metadata: {
+        quarto: {
+          unit: i + 1,
+          language: cell.language,
+          file,
+          line: owned[i].line,
+          // One output per top-level expression; each follows the lines of its own
+          // expression, counted in the body without its `//|` option lines.
+          output_anchors: pieces.map((piece) => piece.endLine + 1),
+          expression_starts: pieces.map((piece) => piece.startLine),
+        },
       },
-    ],
-  }));
+      source: asLines(cell.source),
+      outputs: pieces.map((piece) => ({
+        output_type: "display_data",
+        data: { "text/html": asLines(outputHtml(analysis, i, piece)) },
+        metadata: {},
+      })),
+    };
+  });
   return { nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: "ojs", display_name: "OJS", language: "javascript" } }, cells };
 }
 

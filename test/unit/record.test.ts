@@ -21,7 +21,7 @@ test("ownedCellUnits keeps owned cells only", () => {
 });
 
 test("the notebook has one code cell per OJS cell, positioned by core's lines", () => {
-  const nb = buildNotebook(analyzeDocument(DOC, locate), units, "doc.qmd");
+  const nb = buildNotebook(analyzeDocument(DOC, locate, { split: true }), units, "doc.qmd");
   assert.equal(nb.cells.length, 2);
   assert.deepEqual(nb.cells.map((c) => c.metadata.quarto.line), [3, 7]);
   assert.deepEqual(nb.cells.map((c) => c.metadata.quarto.language), ["ojs1", "ojs2"]);
@@ -31,14 +31,14 @@ test("the notebook has one code cell per OJS cell, positioned by core's lines", 
 });
 
 test("each output is the page markup, carrying key, mode and options", () => {
-  const nb = buildNotebook(analyzeDocument(DOC, locate), units, "doc.qmd");
+  const nb = buildNotebook(analyzeDocument(DOC, locate, { split: true }), units, "doc.qmd");
   const html = nb.cells[1].outputs[0].data["text/html"].join("");
   assert.match(html, /^<div class="ojs-cell" data-ojs-key="[^"]+" data-ojs-mode="js" data-ojs-echo="false" data-ojs-output="true">/);
   assert.match(html, /<div class="ojs-output"><\/div><script type="application\/json" class="ojs-def">/);
 });
 
 test("a scanner disagreement is an error, not a misaligned record", () => {
-  assert.throws(() => buildNotebook(analyzeDocument(DOC, locate), [unit(3, "ojs1")], "doc.qmd"), /scanners disagree/);
+  assert.throws(() => buildNotebook(analyzeDocument(DOC, locate, { split: true }), [unit(3, "ojs1")], "doc.qmd"), /scanners disagree/);
 });
 
 test("recordInfo acknowledges core's offer", () => {
