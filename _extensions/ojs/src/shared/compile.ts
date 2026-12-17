@@ -15,6 +15,14 @@ export const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" } as const;
 export type OjsLanguage = keyof typeof MODES;
 export type NotebookMode = (typeof MODES)[OjsLanguage];
 
+/**
+ * The language a cell is compiled as: a bare `ojs` becomes `ojs1` or `ojs2`
+ * by the document's `ojs: version:` setting, and the others are unchanged.
+ */
+export function resolveLanguage(language: OjsLanguage, version: 1 | 2): OjsLanguage {
+  return language === "ojs" ? (`ojs${version}` as OjsLanguage) : language;
+}
+
 export function isOjsLanguage(language: string): language is OjsLanguage {
   return Object.hasOwn(MODES, language);
 }

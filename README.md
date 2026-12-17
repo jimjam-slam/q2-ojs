@@ -17,15 +17,25 @@ listed below.
 
 - Three cell languages:
   - **`{ojs}`**: a suggestion to write Observable JavaScript 2.0. It does what
-    `{ojs2}` does. Quarto 1 documents that use `{ojs}` keep their name but
-    need 2.0 syntax; rename a cell to `{ojs1}` to keep its Observable 1.0
-    syntax. Needs a q2 that lets an engine claim `ojs` (see Known gaps).
+    `{ojs2}` does unless the document sets `ojs: version: 1`, which makes it
+    do what `{ojs1}` does (see below). Quarto 1 documents that use `{ojs}`
+    need that setting, or each cell renamed to `{ojs1}`, to keep their
+    Observable 1.0 syntax. Needs a q2 that lets an engine claim `ojs` (see
+    Known gaps).
   - **`{ojs1}`**: the syntax of original Observable notebooks and Quarto 1's
     `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports),
     compiled with Notebook Kit's `ojs` mode.
   - **`{ojs2}`**: Observable JavaScript, the language of Observable
     Notebooks 2.0 (plain JavaScript; top-level declarations are reactive,
     `display()` shows values), compiled with Notebook Kit's `js` mode.
+- The `ojs:` document setting chooses the syntax of a bare `{ojs}` cell, in
+  front matter or `_quarto.yml`. `{ojs1}` and `{ojs2}` cells ignore it:
+
+  ```yaml
+  ojs:
+    version: 1   # 1 or 2; the default is 2
+  ```
+
 - Cells are compiled at render time. **Syntax errors and names defined in more
   than one cell fail the render**, with `file:line:column` for each problem.
 - Rendered pages run cells with Notebook Kit's runtime, shipped with the page

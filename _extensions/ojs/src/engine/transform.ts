@@ -6,7 +6,7 @@
  */
 
 import { booleanOption, parseCell, type ParsedCell } from "../shared/cell.ts";
-import { compileCell, definedNames, MODES, type CellDefinition, type CompileError } from "../shared/compile.ts";
+import { compileCell, definedNames, MODES, resolveLanguage, type OjsLanguage, type CellDefinition, type CompileError } from "../shared/compile.ts";
 import { cellKeys } from "../shared/keys.ts";
 import { scanCells, type ScannedCell } from "./scan.ts";
 import { splitCells, type Piece } from "../shared/split.ts";
@@ -41,6 +41,8 @@ export interface CompiledPiece extends Piece {
 /** Everything both output paths need: the scanned cells, their pieces, and the problems. */
 export interface Analysis {
   cells: ScannedCell[];
+  /** Per block: the language it compiled as, with a bare `ojs` resolved by `version`. */
+  languages: OjsLanguage[];
   parsed: ParsedCell[];
   /** Per block: its cells, in order. One each unless `split` was asked for. */
   pieces: CompiledPiece[][];
@@ -52,15 +54,18 @@ export interface AnalyzeOptions {
   owned?: readonly WireUnit[];
   /** Split `ojs1` blocks into one cell per top-level expression, as Quarto 1 does. */
   split?: boolean;
+  /** Which syntax a bare `{ojs}` cell uses (the `ojs: version:` setting). Default 2. */
+  version?: 1 | 2;
 }
 
 export function analyzeDocument(markdown: string, locate: Locate, options: AnalyzeOptions = {}): Analysis {
   const scanned = scanCells(markdown);
   const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
+  const languages = cells.map((cell) => resolveLanguage(cell.language, options.version ?? 2));
   const parsed = cells.map((cell) => parseCell(cell.source));
   // Only `ojs1` is a module of many cells; Notebook Kit's `js` mode is one cell per block.
   const raw = parsed.map((p, i) =>
-    options.split && cells[i].language === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
+    options.split && languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
   );
   // Keys are computed over every piece in document order, so each is unique.
   const keys = cellKeys(raw.flatMap((ps, i) => ps.map((piece) => ({ body: piece.source, options: parsed[i].options }))));
@@ -69,7 +74,7 @@ export function analyzeDocument(markdown: string, locate: Locate, options: Analy
     ps.map((piece): CompiledPiece => ({
       ...piece,
       key: keys[next++],
-      compiled: compileCell(cells[i].language, piece.source, parsed[i].bodyLineOffset + piece.startLine),
+      compiled: compileCell(languages[i], piece.source, parsed[i].bodyLineOffset + piece.startLine),
     })),
   );
 
@@ -85,21 +90,21 @@ export function analyzeDocument(markdown: string, locate: Locate, options: Analy
     }
   });
   problems.push(...duplicateDefinitions(cells, parsed, pieces, locate));
-  return { cells, parsed, pieces, problems };
+  return { cells, languages, parsed, pieces, problems };
 }
 
 function wholeBody(body: string): Piece {
   return { source: body, startLine: 0, endLine: body.split("\n").length - 1 };
 }
 
-export function transformDocument(markdown: string, locate: Locate): TransformResult {
-  const { cells, parsed, pieces, problems } = analyzeDocument(markdown, locate);
+export function transformDocument(markdown: string, locate: Locate, version?: 1 | 2): TransformResult {
+  const { cells, languages, parsed, pieces, problems } = analyzeDocument(markdown, locate, { version });
 
   // Replace from the end so earlier offsets stay valid.
   let out = markdown;
   for (let i = cells.length - 1; i >= 0; i--) {
     const { key, compiled } = pieces[i][0];
-    const markup = cellMarkup(cells[i], parsed[i], key, compiled.ok ? compiled.definition : undefined);
+    const markup = cellMarkup(cells[i], languages[i], parsed[i], key, compiled.ok ? compiled.definition : undefined);
     const trailing = markdown.slice(cells[i].start, cells[i].end).endsWith("\n") ? "\n" : "";
     out = out.slice(0, cells[i].start) + markup + trailing + out.slice(cells[i].end);
   }
@@ -173,8 +178,8 @@ function pieceLocation(cell: ScannedCell, parsed: ParsedCell, piece: Piece, loca
 
 // ── markup ────────────────────────────────────────────────────────────────
 
-function cellMarkup(cell: ScannedCell, parsed: ParsedCell, key: string, definition: CellDefinition | undefined): string {
-  const mode = MODES[cell.language];
+function cellMarkup(cell: ScannedCell, language: OjsLanguage, parsed: ParsedCell, key: string, definition: CellDefinition | undefined): string {
+  const mode = MODES[language];
   const echo = booleanOption(parsed.options, "echo", true);
   const output = booleanOption(parsed.options, "output", true);
   const attrs =

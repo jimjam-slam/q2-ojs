@@ -35,8 +35,8 @@ export function coreWillPresent(options: object): boolean {
 }
 
 function outputHtml(analysis: Analysis, i: number, piece: CompiledPiece): string {
-  const { cells, parsed } = analysis;
-  const mode = MODES[cells[i].language];
+  const { languages, parsed } = analysis;
+  const mode = MODES[languages[i]];
   const attrs =
     `data-ojs-key="${escapeAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
     `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +

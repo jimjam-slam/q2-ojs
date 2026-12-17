@@ -14159,6 +14159,14 @@ const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" }         ;
                                              
                                                        
 
+/**
+ * The language a cell is compiled as: a bare `ojs` becomes `ojs1` or `ojs2`
+ * by the document's `ojs: version:` setting, and the others are unchanged.
+ */
+function resolveLanguage(language             , version       )              {
+  return language === "ojs" ? (`ojs${version}`               ) : language;
+}
+
 function isOjsLanguage(language        )                          {
   return Object.hasOwn(MODES, language);
 }
@@ -20666,6 +20674,8 @@ function ownedCells                                (cells              , units  
 /** Everything both output paths need: the scanned cells, their pieces, and the problems. */
                            
                        
+                                                                                         
+                           
                        
                                                                                
                             
@@ -20677,15 +20687,18 @@ function ownedCells                                (cells              , units  
                               
                                                                                       
                   
+                                                                                        
+                  
  
 
 function analyzeDocument(markdown        , locate        , options                 = {})           {
   const scanned = scanCells(markdown);
   const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
+  const languages = cells.map((cell) => resolveLanguage(cell.language, options.version ?? 2));
   const parsed = cells.map((cell) => parseCell(cell.source));
   // Only `ojs1` is a module of many cells; Notebook Kit's `js` mode is one cell per block.
   const raw = parsed.map((p, i) =>
-    options.split && cells[i].language === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
+    options.split && languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
   );
   // Keys are computed over every piece in document order, so each is unique.
   const keys = cellKeys(raw.flatMap((ps, i) => ps.map((piece) => ({ body: piece.source, options: parsed[i].options }))));
@@ -20694,7 +20707,7 @@ function analyzeDocument(markdown        , locate        , options              
     ps.map((piece)                => ({
       ...piece,
       key: keys[next++],
-      compiled: compileCell(cells[i].language, piece.source, parsed[i].bodyLineOffset + piece.startLine),
+      compiled: compileCell(languages[i], piece.source, parsed[i].bodyLineOffset + piece.startLine),
     })),
   );
 
@@ -20710,21 +20723,21 @@ function analyzeDocument(markdown        , locate        , options              
     }
   });
   problems.push(...duplicateDefinitions(cells, parsed, pieces, locate));
-  return { cells, parsed, pieces, problems };
+  return { cells, languages, parsed, pieces, problems };
 }
 
 function wholeBody(body        )        {
   return { source: body, startLine: 0, endLine: body.split("\n").length - 1 };
 }
 
-function transformDocument(markdown        , locate        )                  {
-  const { cells, parsed, pieces, problems } = analyzeDocument(markdown, locate);
+function transformDocument(markdown        , locate        , version        )                  {
+  const { cells, languages, parsed, pieces, problems } = analyzeDocument(markdown, locate, { version });
 
   // Replace from the end so earlier offsets stay valid.
   let out = markdown;
   for (let i = cells.length - 1; i >= 0; i--) {
     const { key, compiled } = pieces[i][0];
-    const markup = cellMarkup(cells[i], parsed[i], key, compiled.ok ? compiled.definition : undefined);
+    const markup = cellMarkup(cells[i], languages[i], parsed[i], key, compiled.ok ? compiled.definition : undefined);
     const trailing = markdown.slice(cells[i].start, cells[i].end).endsWith("\n") ? "\n" : "";
     out = out.slice(0, cells[i].start) + markup + trailing + out.slice(cells[i].end);
   }
@@ -20798,8 +20811,8 @@ function pieceLocation(cell             , parsed            , piece       , loca
 
 // ── markup ────────────────────────────────────────────────────────────────
 
-function cellMarkup(cell             , parsed            , key        , definition                            )         {
-  const mode = MODES[cell.language];
+function cellMarkup(cell             , language             , parsed            , key        , definition                            )         {
+  const mode = MODES[language];
   const echo = booleanOption(parsed.options, "echo", true);
   const output = booleanOption(parsed.options, "output", true);
   const attrs =
@@ -20875,8 +20888,8 @@ function coreWillPresent(options        )          {
 }
 
 function outputHtml(analysis          , i        , piece               )         {
-  const { cells, parsed } = analysis;
-  const mode = MODES[cells[i].language];
+  const { languages, parsed } = analysis;
+  const mode = MODES[languages[i]];
   const attrs =
     `data-ojs-key="${escapeAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
     `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +
@@ -20952,6 +20965,25 @@ function recordInfo() {
 }
 
 /**
+ * The `ojs: version:` document setting: which Observable syntax a bare `{ojs}`
+ * cell uses. `1` is Observable 1.0 syntax (`{ojs1}`), `2` is Observable
+ * JavaScript 2.0 (`{ojs2}`). `{ojs1}` and `{ojs2}` cells ignore it.
+ */
+                               
+
+const DEFAULT_VERSION             = 2;
+
+/** Read the setting from the execute options' merged document metadata. */
+function bareVersion(options        )             {
+  const metadata = (options                                                               ).format?.metadata;
+  const value = metadata?.ojs?.version;
+  if (value === undefined) return DEFAULT_VERSION;
+  const version = Number(value);
+  if (version === 1 || version === 2) return version;
+  throw new Error(`ojs: version must be 1 or 2, not ${JSON.stringify(value)}`);
+}
+
+/**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
  * Claims `{ojs1}` and `{ojs2}` cells, compiles them with Notebook Kit at
@@ -21007,7 +21039,7 @@ function locatorFor(markdown              , fallbackFile        )         {
 /** The engine's execute step, separated from the q2 plumbing for testing. */
 function executeOjs(markdown              , source        , options         = {})                {
   if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
-  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source));
+  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source), bareVersion(options));
   if (problems.length > 0) throw new Error(formatProblems(problems));
   const result                = { markdown: out, supporting: [], filters: [] };
   if (cellCount > 0) {
@@ -21023,7 +21055,7 @@ function executeOjs(markdown              , source        , options         = {}
  */
 function executeOjsRecord(markdown              , source        , options        )                {
   const units = (options                         ).units;
-  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units });
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units, version: bareVersion(options) });
   if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
   const result = { markdown: markdown.value, supporting: [], filters: [] }                   
                            ;

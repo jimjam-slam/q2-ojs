@@ -28,6 +28,7 @@ import type {
 import { isOjsLanguage } from "./shared/compile.ts";
 import { analyzeDocument, formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
 import { buildNotebook, coreWillPresent, recordInfo, type WireUnit } from "./engine/record.ts";
+import { bareVersion } from "./engine/version.ts";
 
 // Inlined from `@quarto/api/claims` (`primary(1)`): the package isn't
 // published, so an installed q2 can't bundle value imports from it.
@@ -75,7 +76,7 @@ export function locatorFor(markdown: MappedString, fallbackFile: string): Locate
 /** The engine's execute step, separated from the q2 plumbing for testing. */
 export function executeOjs(markdown: MappedString, source: string, options: object = {}): ExecuteResult {
   if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
-  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source));
+  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source), bareVersion(options));
   if (problems.length > 0) throw new Error(formatProblems(problems));
   const result: ExecuteResult = { markdown: out, supporting: [], filters: [] };
   if (cellCount > 0) {
@@ -91,7 +92,7 @@ export function executeOjs(markdown: MappedString, source: string, options: obje
  */
 function executeOjsRecord(markdown: MappedString, source: string, options: object): ExecuteResult {
   const units = (options as { units: WireUnit[] }).units;
-  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units });
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units, version: bareVersion(options) });
   if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
   const result = { markdown: markdown.value, supporting: [], filters: [] } as ExecuteResult &
     Record<string, unknown>;
