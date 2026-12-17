@@ -20912,6 +20912,9 @@ function recordInfo() {
     alignment: "positional"         ,
     hashDefinition: OJS_HASH_DEFINITION,
     presentedBy: "core"         ,
+    // As in Quarto 1, each source expression is followed by its own output. Core reads this
+    // as the engine's default; an author can still turn it off with `output-interleave: false`.
+    interleavesOutput: true,
   };
 }
 

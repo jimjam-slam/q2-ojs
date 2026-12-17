@@ -44,6 +44,7 @@ test("a scanner disagreement is an error, not a misaligned record", () => {
 test("recordInfo acknowledges core's offer", () => {
   assert.equal(recordInfo().presentedBy, "core");
   assert.equal(recordInfo().alignment, "positional");
+  assert.equal(recordInfo().interleavesOutput, true);
 });
 
 test("with the offer, execute returns the notebook and the source markdown", () => {
