@@ -30,7 +30,16 @@ export interface TransformResult {
   problems: Problem[];
 }
 
-export function transformDocument(markdown: string, locate: Locate): TransformResult {
+/** Everything both output paths need: the scanned cells, their compiled definitions, and the problems. */
+export interface Analysis {
+  cells: ScannedCell[];
+  parsed: ParsedCell[];
+  keys: string[];
+  compiled: ReturnType<typeof compileCell>[];
+  problems: Problem[];
+}
+
+export function analyzeDocument(markdown: string, locate: Locate): Analysis {
   const cells = scanCells(markdown);
   const parsed = cells.map((cell) => parseCell(cell.source));
   const keys = cellKeys(parsed);
@@ -46,6 +55,11 @@ export function transformDocument(markdown: string, locate: Locate): TransformRe
     }
   });
   problems.push(...duplicateDefinitions(cells, compiled, locate));
+  return { cells, parsed, keys, compiled, problems };
+}
+
+export function transformDocument(markdown: string, locate: Locate): TransformResult {
+  const { cells, parsed, keys, compiled, problems } = analyzeDocument(markdown, locate);
 
   // Replace from the end so earlier offsets stay valid.
   let out = markdown;
@@ -155,12 +169,12 @@ function fenceFor(text: string): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
-function escapeAttribute(value: string): string {
+export function escapeAttribute(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 /** JSON that's safe inside a <script> element. */
-function jsonForScript(value: unknown): string {
+export function jsonForScript(value: unknown): string {
   // U+2028 and U+2029 end lines in older JavaScript parsers; escape them too.
   return JSON.stringify(value)
     .replace(/</g, "\\u003c")

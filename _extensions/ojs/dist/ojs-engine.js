@@ -14486,7 +14486,16 @@ function stripIndent(content        , indent        )         {
                       
  
 
-function transformDocument(markdown        , locate        )                  {
+/** Everything both output paths need: the scanned cells, their compiled definitions, and the problems. */
+                           
+                       
+                       
+                 
+                                             
+                      
+ 
+
+function analyzeDocument(markdown        , locate        )           {
   const cells = scanCells(markdown);
   const parsed = cells.map((cell) => parseCell(cell.source));
   const keys = cellKeys(parsed);
@@ -14502,6 +14511,11 @@ function transformDocument(markdown        , locate        )                  {
     }
   });
   problems.push(...duplicateDefinitions(cells, compiled, locate));
+  return { cells, parsed, keys, compiled, problems };
+}
+
+function transformDocument(markdown        , locate        )                  {
+  const { cells, parsed, keys, compiled, problems } = analyzeDocument(markdown, locate);
 
   // Replace from the end so earlier offsets stay valid.
   let out = markdown;
@@ -14628,6 +14642,114 @@ const LINE_SEPARATOR = new RegExp(String.fromCharCode(0x2028), "g");
 const PARAGRAPH_SEPARATOR = new RegExp(String.fromCharCode(0x2029), "g");
 
 /**
+ * The execution-record path (q2 EXR/OPR): instead of rewriting the markdown,
+ * the engine returns a notebook with one code cell per OJS cell, and q2's
+ * presenter builds the page (source box, output slot, `echo` and `output`
+ * handling) from it.
+ *
+ * The cell's output is one `text/html` display: a `.ojs-cell` wrapper holding
+ * the `.ojs-output` host and the compiled definition (`script.ojs-def`), the
+ * same markup the page runtime already reconciles (design D3). Core owns the
+ * source box, so the wrapper no longer carries `.ojs-source`.
+ */
+
+
+/** A unit as core sends it (`options.units`); only the fields used here. */
+                           
+              
+                 
+                          
+                   
+               
+                 
+ 
+
+/** The engine's declared hash rule: what, besides the source, makes a record stale. */
+const OJS_HASH_DEFINITION = {
+  id: "ojs",
+  version: 1,
+  granularity: "document"         ,
+  // Display-only: the page runtime applies these, so they never force a re-run.
+  presentationCellOptions: ["echo", "output", "include", "code-fold", "code-summary", "panel", "layout-ncol", "layout-nrow"],
+  presentationExecuteKeys: ["echo", "output", "include", "code-fold", "code-summary", "record-sources"],
+  documentKeys: [],
+};
+
+/** Whether core wants to present this run from a record (needs units and the offer). */
+function coreWillPresent(options        )          {
+  const o = options                                              ;
+  return Array.isArray(o.units) && o.presentedBy === "core";
+}
+
+/** The owned cell units, in document order: the ones the notebook must cover. */
+function ownedCellUnits(units                     )             {
+  return units.filter((u) => u.owned && u.kind === "cell");
+}
+
+function outputHtml(analysis          , i        )         {
+  const { cells, parsed, keys, compiled } = analysis;
+  const result = compiled[i];
+  const mode = MODES[cells[i].language];
+  const attrs =
+    `data-ojs-key="${escapeAttribute(keys[i])}" data-ojs-mode="${mode}" ` +
+    `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +
+    `data-ojs-output="${booleanOption(parsed[i].options, "output", true)}"`;
+  const def = result.ok ? jsonForScript(result.definition) : "null";
+  return (
+    `<div class="ojs-cell" ${attrs}><div class="ojs-output"></div>` +
+    `<script type="application/json" class="ojs-def">${def}</script></div>`
+  );
+}
+
+/** nbformat stores text as a list of lines, each but the last keeping its newline. */
+function asLines(text        )           {
+  const parts = text.split("\n");
+  return parts.map((line, i) => (i < parts.length - 1 ? `${line}\n` : line)).filter((l, i, a) => l !== "" || i < a.length - 1);
+}
+
+/**
+ * The notebook: one code cell per OJS cell, matched to core's owned units by
+ * position (`alignment: "positional"`). `file` is the source name core's map
+ * knows; `line` is the unit's line as core sent it.
+ */
+function buildNotebook(analysis          , units                     , file        ) {
+  const owned = ownedCellUnits(units);
+  if (owned.length !== analysis.cells.length) {
+    throw new Error(
+      `ojs: core sent ${owned.length} owned cells but the engine found ${analysis.cells.length}; ` +
+        `the scanners disagree, so no record can be built`,
+    );
+  }
+  const cells = analysis.cells.map((cell, i) => ({
+    cell_type: "code",
+    id: String(i + 1),
+    execution_count: i + 1,
+    metadata: { quarto: { unit: i + 1, language: cell.language, file, line: owned[i].line } },
+    source: asLines(cell.source),
+    outputs: [
+      {
+        output_type: "display_data",
+        data: { "text/html": asLines(outputHtml(analysis, i)) },
+        metadata: {},
+      },
+    ],
+  }));
+  return { nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: "ojs", display_name: "OJS", language: "javascript" } }, cells };
+}
+
+function recordInfo() {
+  return {
+    version: 1,
+    granularity: "unit"         ,
+    // The output is already the page markup, not an engine-native value.
+    outputKind: "rendered"         ,
+    alignment: "positional"         ,
+    hashDefinition: OJS_HASH_DEFINITION,
+    presentedBy: "core"         ,
+  };
+}
+
+/**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
  * Claims `{ojs1}` and `{ojs2}` cells, compiles them with Notebook Kit at
@@ -14681,13 +14803,32 @@ function locatorFor(markdown              , fallbackFile        )         {
 }
 
 /** The engine's execute step, separated from the q2 plumbing for testing. */
-function executeOjs(markdown              , source        )                {
+function executeOjs(markdown              , source        , options         = {})                {
+  if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
   const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source));
   if (problems.length > 0) throw new Error(formatProblems(problems));
   const result                = { markdown: out, supporting: [], filters: [] };
   if (cellCount > 0) {
     // A q2-only field, not in Quarto 1's ExecuteResult type.
     (result                                                   ).htmlDependencies = [runtimeDependency()];
+  }
+  return result;
+}
+
+/**
+ * The record route: return the notebook and acknowledge core's offer, with no
+ * markdown of our own. Core's presenter builds the page from the record.
+ */
+function executeOjsRecord(markdown              , source        , options        )                {
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source));
+  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
+  const units = (options                         ).units;
+  const result = { markdown: markdown.value, supporting: [], filters: [] }                   
+                           ;
+  if (analysis.cells.length > 0) {
+    result.htmlDependencies = [runtimeDependency()];
+    result.notebook = buildNotebook(analysis, units, source);
+    result.recordInfo = recordInfo();
   }
   return result;
 }
@@ -14740,7 +14881,7 @@ const ojsEngine                           = {
       },
 
       async execute(opts                )                         {
-        return executeOjs(opts.target.markdown, opts.target.source);
+        return executeOjs(opts.target.markdown, opts.target.source, opts);
       },
     };
   },

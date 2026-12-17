@@ -26,7 +26,8 @@ import type {
 } from "@quarto/types";
 
 import { isOjsLanguage } from "./shared/compile.ts";
-import { formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
+import { analyzeDocument, formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
+import { buildNotebook, coreWillPresent, recordInfo, type WireUnit } from "./engine/record.ts";
 
 // Inlined from `@quarto/api/claims` (`primary(1)`): the package isn't
 // published, so an installed q2 can't bundle value imports from it.
@@ -72,13 +73,32 @@ export function locatorFor(markdown: MappedString, fallbackFile: string): Locate
 }
 
 /** The engine's execute step, separated from the q2 plumbing for testing. */
-export function executeOjs(markdown: MappedString, source: string): ExecuteResult {
+export function executeOjs(markdown: MappedString, source: string, options: object = {}): ExecuteResult {
+  if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
   const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source));
   if (problems.length > 0) throw new Error(formatProblems(problems));
   const result: ExecuteResult = { markdown: out, supporting: [], filters: [] };
   if (cellCount > 0) {
     // A q2-only field, not in Quarto 1's ExecuteResult type.
     (result as ExecuteResult & { htmlDependencies: unknown[] }).htmlDependencies = [runtimeDependency()];
+  }
+  return result;
+}
+
+/**
+ * The record route: return the notebook and acknowledge core's offer, with no
+ * markdown of our own. Core's presenter builds the page from the record.
+ */
+function executeOjsRecord(markdown: MappedString, source: string, options: object): ExecuteResult {
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source));
+  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
+  const units = (options as { units: WireUnit[] }).units;
+  const result = { markdown: markdown.value, supporting: [], filters: [] } as ExecuteResult &
+    Record<string, unknown>;
+  if (analysis.cells.length > 0) {
+    result.htmlDependencies = [runtimeDependency()];
+    result.notebook = buildNotebook(analysis, units, source);
+    result.recordInfo = recordInfo();
   }
   return result;
 }
@@ -131,7 +151,7 @@ const ojsEngine: ExecutionEngineDiscovery = {
       },
 
       async execute(opts: ExecuteOptions): Promise<ExecuteResult> {
-        return executeOjs(opts.target.markdown, opts.target.source);
+        return executeOjs(opts.target.markdown, opts.target.source, opts);
       },
     };
   },
