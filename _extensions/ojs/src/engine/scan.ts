@@ -1,5 +1,5 @@
 /**
- * Find `{ojs1}` / `{ojs2}` cells in the markdown an engine receives.
+ * Find `{ojs}`, `{ojs1}` and `{ojs2}` cells in the markdown an engine receives.
  *
  * Line-based, following CommonMark fences: an opening fence is 3+ backticks
  * or tildes; it closes at a line of the same character, at least as long.
@@ -24,7 +24,7 @@ export interface ScannedCell {
 }
 
 const OPEN = /^([ \t]*)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/;
-const OJS_INFO = /^\{(ojs\d)(?:[ \t][^}]*)?\}$/;
+const OJS_INFO = /^\{(ojs\d?)(?:[ \t][^}]*)?\}$/;
 
 interface Line {
   text: string;

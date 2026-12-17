@@ -1,8 +1,8 @@
 ---
-title: "Claims: ojs1, ojs2 and bare ojs"
+title: "Claims: ojs, ojs1 and ojs2"
 ---
 
-Only OJS cells: should resolve to the `ojs` engine alone.
+Only OJS cells: should resolve to the `ojs` engine alone (with a q2 that lets an engine claim `ojs`).
 
 ```{ojs1}
 viewof x = Inputs.range([0, 10], {value: 3})
@@ -13,8 +13,10 @@ const y = x * 2;
 display(y);
 ```
 
-A bare Quarto 1 cell, which no engine can claim:
+A bare `{ojs}` cell compiles as `{ojs2}`. It resolves to this engine only with
+a q2 that lets an engine claim `ojs`; with any other q2 it stays a code block.
 
 ```{ojs}
-z = 1
+const z = x + 1;
+display(z);
 ```

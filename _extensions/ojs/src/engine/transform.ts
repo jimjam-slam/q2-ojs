@@ -10,6 +10,7 @@ import { compileCell, definedNames, MODES, type CellDefinition, type CompileErro
 import { cellKeys } from "../shared/keys.ts";
 import { scanCells, type ScannedCell } from "./scan.ts";
 import { splitCells, type Piece } from "../shared/split.ts";
+import { ownedCells, type WireUnit } from "./units.ts";
 
 export interface SourceLocation {
   file: string;
@@ -47,12 +48,15 @@ export interface Analysis {
 }
 
 export interface AnalyzeOptions {
+  /** Core's units. When given, only the cells core assigned to this engine are analyzed. */
+  owned?: readonly WireUnit[];
   /** Split `ojs1` blocks into one cell per top-level expression, as Quarto 1 does. */
   split?: boolean;
 }
 
 export function analyzeDocument(markdown: string, locate: Locate, options: AnalyzeOptions = {}): Analysis {
-  const cells = scanCells(markdown);
+  const scanned = scanCells(markdown);
+  const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
   const parsed = cells.map((cell) => parseCell(cell.source));
   // Only `ojs1` is a module of many cells; Notebook Kit's `js` mode is one cell per block.
   const raw = parsed.map((p, i) =>

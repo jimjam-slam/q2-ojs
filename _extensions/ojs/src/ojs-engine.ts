@@ -90,9 +90,9 @@ export function executeOjs(markdown: MappedString, source: string, options: obje
  * markdown of our own. Core's presenter builds the page from the record.
  */
 function executeOjsRecord(markdown: MappedString, source: string, options: object): ExecuteResult {
-  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true });
-  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
   const units = (options as { units: WireUnit[] }).units;
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units });
+  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
   const result = { markdown: markdown.value, supporting: [], filters: [] } as ExecuteResult &
     Record<string, unknown>;
   if (analysis.cells.length > 0) {

@@ -14150,7 +14150,11 @@ function deat(input) {
 
 
 /** Cell language → Notebook Kit mode (design D1). */
-const MODES = { ojs1: "ojs", ojs2: "js" }         ;
+/**
+ * `ojs1` is Observable 1.0 syntax (Notebook Kit's `ojs` mode); `ojs2` is Observable JavaScript 2.0
+ * (`js` mode). A bare `{ojs}` cell, Quarto 1's name for its cells, is a suggestion to write 2.0.
+ */
+const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" }         ;
 
                                              
                                                        
@@ -14365,7 +14369,7 @@ function cellKeys(cells                     )           {
 }
 
 /**
- * Find `{ojs1}` / `{ojs2}` cells in the markdown an engine receives.
+ * Find `{ojs}`, `{ojs1}` and `{ojs2}` cells in the markdown an engine receives.
  *
  * Line-based, following CommonMark fences: an opening fence is 3+ backticks
  * or tildes; it closes at a line of the same character, at least as long.
@@ -14389,7 +14393,7 @@ function cellKeys(cells                     )           {
  
 
 const OPEN = /^([ \t]*)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/;
-const OJS_INFO = /^\{(ojs\d)(?:[ \t][^}]*)?\}$/;
+const OJS_INFO = /^\{(ojs\d?)(?:[ \t][^}]*)?\}$/;
 
                 
                
@@ -20585,6 +20589,47 @@ function pieceOf(body        , start        , end        )        {
 }
 
 /**
+ * Core's execution units, and which of the engine's scanned cells they cover.
+ *
+ * The extension's scanner finds every `{ojs}`, `{ojs1}` and `{ojs2}` cell, but core hands the
+ * engine only the cells it assigned to it. A q2 that still handles `ojs` itself assigns no
+ * bare `{ojs}` cell, so the engine must leave those alone.
+ */
+
+/** A unit as core sends it (`options.units`); only the fields used here. */
+                           
+              
+                 
+                          
+                   
+               
+                 
+ 
+
+/** The owned cell units, in document order: the ones the notebook must cover. */
+function ownedCellUnits(units                     )             {
+  return units.filter((u) => u.owned && u.kind === "cell");
+}
+
+/**
+ * The scanned cells that core assigned to this engine, in order. Each owned unit takes the next
+ * cell of its language; a cell no unit takes is not ours. Units left over mean the scanners
+ * disagree, which the caller reports by comparing counts.
+ */
+function ownedCells                                (cells              , units                     )      {
+  const owned = ownedCellUnits(units);
+  const kept      = [];
+  let next = 0;
+  for (const cell of cells) {
+    if (next < owned.length && owned[next].language === cell.language) {
+      kept.push(cell);
+      next++;
+    }
+  }
+  return kept;
+}
+
+/**
  * The engine's document transform: compile every OJS cell, replace it with
  * the cell markup (design D3), and collect problems (compile errors and
  * duplicate definitions) with source locations. Pure apart from the `locate`
@@ -20628,12 +20673,15 @@ function pieceOf(body        , start        , end        )        {
  
 
                                  
+                                                                                            
+                              
                                                                                       
                   
  
 
 function analyzeDocument(markdown        , locate        , options                 = {})           {
-  const cells = scanCells(markdown);
+  const scanned = scanCells(markdown);
+  const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
   const parsed = cells.map((cell) => parseCell(cell.source));
   // Only `ojs1` is a module of many cells; Notebook Kit's `js` mode is one cell per block.
   const raw = parsed.map((p, i) =>
@@ -20809,16 +20857,6 @@ const PARAGRAPH_SEPARATOR = new RegExp(String.fromCharCode(0x2029), "g");
  */
 
 
-/** A unit as core sends it (`options.units`); only the fields used here. */
-                           
-              
-                 
-                          
-                   
-               
-                 
- 
-
 /** The engine's declared hash rule: what, besides the source, makes a record stale. */
 const OJS_HASH_DEFINITION = {
   id: "ojs",
@@ -20834,11 +20872,6 @@ const OJS_HASH_DEFINITION = {
 function coreWillPresent(options        )          {
   const o = options                                              ;
   return Array.isArray(o.units) && o.presentedBy === "core";
-}
-
-/** The owned cell units, in document order: the ones the notebook must cover. */
-function ownedCellUnits(units                     )             {
-  return units.filter((u) => u.owned && u.kind === "cell");
 }
 
 function outputHtml(analysis          , i        , piece               )         {
@@ -20989,9 +21022,9 @@ function executeOjs(markdown              , source        , options         = {}
  * markdown of our own. Core's presenter builds the page from the record.
  */
 function executeOjsRecord(markdown              , source        , options        )                {
-  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true });
-  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
   const units = (options                         ).units;
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units });
+  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
   const result = { markdown: markdown.value, supporting: [], filters: [] }                   
                            ;
   if (analysis.cells.length > 0) {

@@ -21,9 +21,14 @@ test("a cell at the very end without a trailing newline", () => {
   assert.equal(cell.end, md.length);
 });
 
-test("ignores other languages, plain fences and bare {ojs}", () => {
-  const md = "```{r}\n1\n```\n```js\n2\n```\n```{ojs}\nz = 1\n```\n```{ojs3}\n3\n```\n";
+test("ignores other languages, plain fences and unknown ojs versions", () => {
+  const md = "```{r}\n1\n```\n```js\n2\n```\n```{ojs3}\n3\n```\n";
   assert.deepEqual(scanCells(md), []);
+});
+
+test("finds a bare {ojs} cell, alongside ojs1 and ojs2", () => {
+  const md = "```{ojs}\nconst z = 1;\n```\n\n```{ojs1}\nx = 1\n```\n\n```{ojs2}\nconst y = 2;\n```\n";
+  assert.deepEqual(scanCells(md).map((c) => c.language), ["ojs", "ojs1", "ojs2"]);
 });
 
 test("an ojs2 cell shown inside another code block is not a cell", () => {

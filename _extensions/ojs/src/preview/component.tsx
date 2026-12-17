@@ -63,7 +63,7 @@ interface OjsBlock {
   echo: boolean;
 }
 
-const RAW = /^\{(ojs[12])\}$/;
+const RAW = /^\{(ojs[12]?)\}$/;
 
 function attribute(attrs: [string, string][], name: string): string | undefined {
   // Accept the attribute with or without its `data-` prefix.

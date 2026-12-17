@@ -15,10 +15,11 @@ function reserialized(original: string, file = "/proj/doc.qmd", added = "---\nlo
   } as MappedString;
 }
 
-test("claims ojs1 and ojs2 only", () => {
-  assert.deepEqual(ojsEngine.claimsLanguage("ojs1"), { kind: "primary", priority: 1 });
-  assert.deepEqual(ojsEngine.claimsLanguage("ojs2"), { kind: "primary", priority: 1 });
-  assert.equal(ojsEngine.claimsLanguage("ojs"), false);
+test("claims ojs, ojs1 and ojs2 only", () => {
+  for (const language of ["ojs", "ojs1", "ojs2"]) {
+    assert.deepEqual(ojsEngine.claimsLanguage(language), { kind: "primary", priority: 1 }, language);
+  }
+  assert.equal(ojsEngine.claimsLanguage("ojs3"), false);
   assert.equal(ojsEngine.claimsLanguage("r"), false);
 });
 

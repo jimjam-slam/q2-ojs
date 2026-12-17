@@ -15,7 +15,11 @@ listed below.
 
 ## What it does
 
-- Two cell languages:
+- Three cell languages:
+  - **`{ojs}`**: a suggestion to write Observable JavaScript 2.0. It does what
+    `{ojs2}` does. Quarto 1 documents that use `{ojs}` keep their name but
+    need 2.0 syntax; rename a cell to `{ojs1}` to keep its Observable 1.0
+    syntax. Needs a q2 that lets an engine claim `ojs` (see Known gaps).
   - **`{ojs1}`**: the syntax of original Observable notebooks and Quarto 1's
     `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports),
     compiled with Notebook Kit's `ojs` mode.
@@ -150,12 +154,12 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 
 **Needs a small q2 change to fix:**
 
-- **Bare `{ojs}` cells aren't supported.** q2 removes `ojs` from engine
-  resolution (`HANDLED_LANGUAGES = ["ojs", "mermaid", "dot"]` in
-  `crates/quarto-core/src/engine/mod.rs`), so no extension can claim it. Quarto 1
-  documents render their OJS cells as plain code blocks, with no warning.
-  Renaming to `{ojs1}` works; removing `"ojs"` from that list would let this
-  extension claim it as an alias.
+- **Bare `{ojs}` cells need a q2 that lets an engine claim `ojs`.** q2 lists
+  `ojs` in `HANDLED_LANGUAGES` (`crates/quarto-core/src/engine/mod.rs`), so no
+  extension can claim it, and Quarto 1 documents render their OJS cells as
+  plain code blocks, with no warning. With a q2 that removes `ojs` from that
+  list, this extension claims `{ojs}` and compiles it as `{ojs2}`. Until then,
+  write `{ojs1}` or `{ojs2}`.
 - **`ojs_define` from R needs `engine: [knitr, ojs]`.** In an implicit engine
   sequence, q2 runs extension engines before knitr, and knitr only defines
   `ojs_define()` when it sees `{ojs…}` cells, which this engine has already

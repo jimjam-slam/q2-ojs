@@ -6,7 +6,11 @@
 import { transpile } from "@observablehq/notebook-kit";
 
 /** Cell language → Notebook Kit mode (design D1). */
-export const MODES = { ojs1: "ojs", ojs2: "js" } as const;
+/**
+ * `ojs1` is Observable 1.0 syntax (Notebook Kit's `ojs` mode); `ojs2` is Observable JavaScript 2.0
+ * (`js` mode). A bare `{ojs}` cell, Quarto 1's name for its cells, is a suggestion to write 2.0.
+ */
+export const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" } as const;
 
 export type OjsLanguage = keyof typeof MODES;
 export type NotebookMode = (typeof MODES)[OjsLanguage];

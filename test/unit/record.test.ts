@@ -62,3 +62,27 @@ test("without the offer, execute rewrites the markdown as before", () => {
   assert.match(result.markdown, /::: \{\.ojs-cell /);
   assert.equal(result.notebook, undefined);
 });
+
+const MIXED = "```{ojs}\nconst z = 1;\n```\n\n```{ojs1}\nx = 1\n```\n\n```{ojs2}\nconst y = 2;\n```\n";
+
+test("a cell core did not assign (a q2 that still handles ojs) is left alone", () => {
+  // Core owns two cells: `ojs1` and `ojs2`. The bare `{ojs}` cell is not ours.
+  const owned = [unit(5, "ojs1"), unit(9, "ojs2")];
+  const ms = { value: MIXED, map: () => undefined } as never;
+  const result = executeOjs(ms, "doc.qmd", { units: owned, presentedBy: "core" }) as Record<string, any>;
+  assert.deepEqual(result.notebook.cells.map((c: any) => c.metadata.quarto.language), ["ojs1", "ojs2"]);
+});
+
+test("an error in a cell core did not assign does not fail the render", () => {
+  const doc = "```{ojs}\nconst = ;\n```\n\n```{ojs2}\nconst y = 2;\n```\n";
+  const ms = { value: doc, map: () => undefined } as never;
+  const result = executeOjs(ms, "doc.qmd", { units: [unit(5, "ojs2")], presentedBy: "core" }) as Record<string, any>;
+  assert.equal(result.notebook.cells.length, 1);
+});
+
+test("a cell core assigned is still checked against what the engine found", () => {
+  const ms = { value: MIXED, map: () => undefined } as never;
+  // Core claims a cell the engine cannot find: the scanners disagree, so no record.
+  const owned = [unit(5, "ojs1"), unit(9, "ojs2"), unit(13, "ojs2")];
+  assert.throws(() => executeOjs(ms, "doc.qmd", { units: owned, presentedBy: "core" }), /scanners disagree/);
+});

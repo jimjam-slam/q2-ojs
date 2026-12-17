@@ -4,11 +4,15 @@ version: 0.0.1
 contributes:
   engines:
     - path: dist/ojs-engine.js
-      # Static declarations for q2's pass-1 engine resolution: `{ojs1}` and
-      # `{ojs2}` resolve to this engine without loading it. Bare `{ojs}` can't
-      # be claimed: q2 removes it from the language scan (HANDLED_LANGUAGES).
+      # Static declarations for q2's pass-1 engine resolution: `{ojs}`, `{ojs1}`
+      # and `{ojs2}` resolve to this engine without loading it. A q2 whose
+      # HANDLED_LANGUAGES still lists `ojs` never offers it, so bare `{ojs}`
+      # needs a q2 that lets an engine claim it.
       name: ojs
       claims:
+        ojs:
+          kind: primary
+          priority: 1
         ojs1:
           kind: primary
           priority: 1

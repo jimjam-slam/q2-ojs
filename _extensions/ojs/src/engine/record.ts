@@ -13,16 +13,9 @@
 import { booleanOption } from "../shared/cell.ts";
 import { MODES } from "../shared/compile.ts";
 import { escapeAttribute, jsonForScript, type Analysis, type CompiledPiece } from "./transform.ts";
+import { ownedCellUnits, type WireUnit } from "./units.ts";
 
-/** A unit as core sends it (`options.units`); only the fields used here. */
-export interface WireUnit {
-  id?: string;
-  index?: number;
-  kind: "cell" | "inline";
-  language: string;
-  line: number;
-  owned: boolean;
-}
+export { ownedCellUnits, type WireUnit };
 
 /** The engine's declared hash rule: what, besides the source, makes a record stale. */
 export const OJS_HASH_DEFINITION = {
@@ -39,11 +32,6 @@ export const OJS_HASH_DEFINITION = {
 export function coreWillPresent(options: object): boolean {
   const o = options as { units?: unknown; presentedBy?: unknown };
   return Array.isArray(o.units) && o.presentedBy === "core";
-}
-
-/** The owned cell units, in document order: the ones the notebook must cover. */
-export function ownedCellUnits(units: readonly WireUnit[]): WireUnit[] {
-  return units.filter((u) => u.owned && u.kind === "cell");
 }
 
 function outputHtml(analysis: Analysis, i: number, piece: CompiledPiece): string {

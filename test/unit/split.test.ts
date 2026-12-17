@@ -64,3 +64,9 @@ test("the notebook carries one output per expression, anchored after its own lin
   assert.deepEqual(cell.metadata.quarto.output_anchors, [1, 3, 4]);
   assert.deepEqual(cell.metadata.quarto.expression_starts, [0, 2, 3]);
 });
+
+test("a bare ojs block is one cell, like ojs2: it is not split", () => {
+  const a = analyzeDocument("```{ojs}\nconst x = 1;\nconst y = 2;\n```\n", locate, { split: true });
+  assert.equal(a.pieces[0].length, 1);
+  assert.equal(a.problems.length, 0);
+});
