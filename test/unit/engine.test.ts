@@ -15,10 +15,11 @@ function reserialized(original: string, file = "/proj/doc.qmd", added = "---\nlo
   } as MappedString;
 }
 
-test("claims ojs1 and ojs2 only", () => {
-  assert.deepEqual(ojsEngine.claimsLanguage("ojs1"), { kind: "primary", priority: 1 });
-  assert.deepEqual(ojsEngine.claimsLanguage("ojs2"), { kind: "primary", priority: 1 });
-  assert.equal(ojsEngine.claimsLanguage("ojs"), false);
+test("claims ojs only", () => {
+  assert.deepEqual(ojsEngine.claimsLanguage("ojs"), { kind: "primary", priority: 1 });
+  assert.equal(ojsEngine.claimsLanguage("ojs1"), false);
+  assert.equal(ojsEngine.claimsLanguage("ojs2"), false);
+  assert.equal(ojsEngine.claimsLanguage("ojs3"), false);
   assert.equal(ojsEngine.claimsLanguage("r"), false);
 });
 
@@ -29,7 +30,7 @@ test("a document without OJS cells gets no runtime dependency", () => {
 });
 
 test("a document with OJS cells gets the runtime dependency once", () => {
-  const result = executeOjs(reserialized("```{ojs2}\ndisplay(1);\n```\n\n```{ojs1}\nx = 1\n```\n"), "/proj/doc.qmd");
+  const result = executeOjs(reserialized("```{ojs}\ndisplay(1);\n```\n\n```{ojs}\ndisplay(2);\n```\n"), "/proj/doc.qmd");
   const deps = (result as { htmlDependencies?: { name: string; scripts: string[] }[] }).htmlDependencies;
   assert.equal(deps?.length, 1);
   assert.equal(deps![0].name, "ojs-runtime");
@@ -37,15 +38,15 @@ test("a document with OJS cells gets the runtime dependency once", () => {
 });
 
 test("errors are located in the source file, not the re-serialized markdown", () => {
-  const original = "Intro.\n\n```{ojs2}\nconst x = 1;\nconst = ;\n```\n";
+  const original = "Intro.\n\n```{ojs}\nconst x = 1;\nconst = ;\n```\n";
   assert.throws(() => executeOjs(reserialized(original), "/proj/doc.qmd"), (e: Error) => {
-    assert.match(e.message, /^1 problem in OJS cells:\n {2}\/proj\/doc\.qmd:5:7: ojs2 cell: Unexpected token$/);
+    assert.match(e.message, /^1 problem in OJS cells:\n {2}\/proj\/doc\.qmd:5:7: ojs cell: Unexpected token$/);
     return true;
   });
 });
 
 test("duplicate names fail the render with every location", () => {
-  const original = "```{ojs2}\nconst x = 1;\n```\n\n```{ojs1}\nx = 2\n```\n";
+  const original = "```{ojs}\nconst x = 1;\n```\n\n```{ojs}\nconst x = 2;\n```\n";
   assert.throws(() => executeOjs(reserialized(original), "/proj/doc.qmd"), /`x` is defined in more than one cell \(\/proj\/doc\.qmd:2, \/proj\/doc\.qmd:6\)/);
 });
 

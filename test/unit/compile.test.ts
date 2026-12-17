@@ -17,8 +17,8 @@ function failed(language: "ojs1" | "ojs2", source: string) {
   return result.error;
 }
 
-test("mode mapping: ojs1 → ojs, ojs2 → js", () => {
-  assert.deepEqual(MODES, { ojs1: "ojs", ojs2: "js" });
+test("mode mapping: ojs1 → ojs, ojs2 and bare ojs → js", () => {
+  assert.deepEqual(MODES, { ojs: "js", ojs1: "ojs", ojs2: "js" });
   assert.equal(compiled("ojs1", "x = 1").mode, "ojs");
   assert.equal(compiled("ojs2", "const x = 1;").mode, "js");
 });
@@ -26,7 +26,8 @@ test("mode mapping: ojs1 → ojs, ojs2 → js", () => {
 test("isOjsLanguage accepts only the claimed languages", () => {
   assert.equal(isOjsLanguage("ojs1"), true);
   assert.equal(isOjsLanguage("ojs2"), true);
-  assert.equal(isOjsLanguage("ojs"), false);
+  assert.equal(isOjsLanguage("ojs"), true);
+  assert.equal(isOjsLanguage("ojs3"), false);
   assert.equal(isOjsLanguage("toString"), false);
 });
 

@@ -6,10 +6,23 @@
 import { transpile } from "@observablehq/notebook-kit";
 
 /** Cell language → Notebook Kit mode (design D1). */
-export const MODES = { ojs1: "ojs", ojs2: "js" } as const;
+/**
+ * Documents write `{ojs}` and the `ojs: version:` setting picks the syntax. `ojs1` (Observable 1.0,
+ * Notebook Kit's `ojs` mode) and `ojs2` (Observable JavaScript 2.0, `js` mode) are the internal
+ * names of the two syntaxes, not cell languages. A bare `ojs` is 2.0, the default.
+ */
+export const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" } as const;
 
 export type OjsLanguage = keyof typeof MODES;
 export type NotebookMode = (typeof MODES)[OjsLanguage];
+
+/**
+ * The syntax a cell is compiled as: `ojs` becomes `ojs1` or `ojs2` by the
+ * document's `ojs: version:` setting, and the internal names are unchanged.
+ */
+export function resolveLanguage(language: OjsLanguage, version: 1 | 2): OjsLanguage {
+  return language === "ojs" ? (`ojs${version}` as OjsLanguage) : language;
+}
 
 export function isOjsLanguage(language: string): language is OjsLanguage {
   return Object.hasOwn(MODES, language);

@@ -2,10 +2,10 @@
 title: Duplicate names
 ---
 
-```{ojs2}
+```{ojs}
 const x = 1;
 ```
 
-```{ojs1}
-viewof x = Inputs.range([0, 1])
+```{ojs}
+const x = 2;
 ```

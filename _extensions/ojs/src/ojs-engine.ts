@@ -1,7 +1,7 @@
 /**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
- * Claims `{ojs1}` and `{ojs2}` cells, compiles them with Notebook Kit at
+ * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles them with Notebook Kit at
  * render time, replaces each with the cell markup (design D3), and ships the
  * page runtime as an html dependency (D6). Compile errors and names defined
  * in more than one cell fail the render (D5).
@@ -25,8 +25,9 @@ import type {
   LanguageClaim,
 } from "@quarto/types";
 
-import { isOjsLanguage } from "./shared/compile.ts";
-import { formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
+import { analyzeDocument, formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
+import { buildNotebook, coreWillPresent, recordInfo, type WireUnit } from "./engine/record.ts";
+import { bareVersion } from "./engine/version.ts";
 
 // Inlined from `@quarto/api/claims` (`primary(1)`): the package isn't
 // published, so an installed q2 can't bundle value imports from it.
@@ -72,13 +73,32 @@ export function locatorFor(markdown: MappedString, fallbackFile: string): Locate
 }
 
 /** The engine's execute step, separated from the q2 plumbing for testing. */
-export function executeOjs(markdown: MappedString, source: string): ExecuteResult {
-  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source));
+export function executeOjs(markdown: MappedString, source: string, options: object = {}): ExecuteResult {
+  if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
+  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source), bareVersion(options));
   if (problems.length > 0) throw new Error(formatProblems(problems));
   const result: ExecuteResult = { markdown: out, supporting: [], filters: [] };
   if (cellCount > 0) {
     // A q2-only field, not in Quarto 1's ExecuteResult type.
     (result as ExecuteResult & { htmlDependencies: unknown[] }).htmlDependencies = [runtimeDependency()];
+  }
+  return result;
+}
+
+/**
+ * The record route: return the notebook and acknowledge core's offer, with no
+ * markdown of our own. Core's presenter builds the page from the record.
+ */
+function executeOjsRecord(markdown: MappedString, source: string, options: object): ExecuteResult {
+  const units = (options as { units: WireUnit[] }).units;
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units, version: bareVersion(options) });
+  if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
+  const result = { markdown: markdown.value, supporting: [], filters: [] } as ExecuteResult &
+    Record<string, unknown>;
+  if (analysis.cells.length > 0) {
+    result.htmlDependencies = [runtimeDependency()];
+    result.notebook = buildNotebook(analysis, units, source);
+    result.recordInfo = recordInfo();
   }
   return result;
 }
@@ -97,7 +117,7 @@ const ojsEngine: ExecutionEngineDiscovery = {
   },
 
   claimsLanguage(language: string): boolean | number | LanguageClaim | null {
-    return isOjsLanguage(language) ? PRIMARY : false;
+    return language === "ojs" ? PRIMARY : false;
   },
 
   claimsFile(): boolean {
@@ -131,7 +151,7 @@ const ojsEngine: ExecutionEngineDiscovery = {
       },
 
       async execute(opts: ExecuteOptions): Promise<ExecuteResult> {
-        return executeOjs(opts.target.markdown, opts.target.source);
+        return executeOjs(opts.target.markdown, opts.target.source, opts);
       },
     };
   },
