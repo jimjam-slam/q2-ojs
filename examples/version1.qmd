@@ -1,31 +1,33 @@
 ---
-title: "Observable 1.0 syntax: `{ojs1}`"
+title: "Observable 1.0 syntax: `ojs: version: 1`"
+ojs:
+  version: 1
 ---
 
-`{ojs1}` cells use the syntax of original Observable notebooks and Quarto 1's
-`{ojs}` cells, compiled with Notebook Kit's `ojs` mode.
+With `ojs: version: 1`, `{ojs}` cells use the syntax of original Observable
+notebooks and Quarto 1's `{ojs}` cells, compiled with Notebook Kit's `ojs` mode.
 
 ## Inputs with `viewof`
 
-```{ojs1}
+```{ojs}
 viewof radius = Inputs.range([5, 50], {value: 20, step: 1, label: "Radius"})
 ```
 
-```{ojs1}
+```{ojs}
 area = Math.round(Math.PI * radius ** 2)
 ```
 
-```{ojs1}
+```{ojs}
 html`<svg width=120 height=120><circle cx=60 cy=60 r=${radius} fill="steelblue"></circle></svg>`
 ```
 
 ## Mutable state
 
-```{ojs1}
+```{ojs}
 mutable clicks = 0
 ```
 
-```{ojs1}
+```{ojs}
 {
   const button = html`<button>Click me</button>`;
   button.onclick = () => ++mutable clicks;
@@ -33,7 +35,7 @@ mutable clicks = 0
 }
 ```
 
-```{ojs1}
+```{ojs}
 md`The button has been clicked **${clicks}** times.`
 ```
 
@@ -42,21 +44,21 @@ md`The button has been clicked **${clicks}** times.`
 The standard library provides `d3`, `Plot`, `Inputs` and others. Quarto 1's
 `require` works too, for UMD packages on npm:
 
-```{ojs1}
+```{ojs}
 d3array = require("d3-array@3")
 ```
 
-```{ojs1}
+```{ojs}
 d3array.sum([1, 2, 3, 4])
 ```
 
-Static `import` in `{ojs1}` cells loads Observable notebooks, as it did in
+Static `import` in `{ojs}` cells loads Observable notebooks, as it did in
 Quarto 1:
 
-```{ojs1}
+```{ojs}
 import {chart} from "@d3/bar-chart"
 ```
 
-```{ojs1}
+```{ojs}
 chart
 ```

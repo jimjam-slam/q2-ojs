@@ -1,7 +1,7 @@
 /**
  * Core's execution units, and which of the engine's scanned cells they cover.
  *
- * The extension's scanner finds every `{ojs}`, `{ojs1}` and `{ojs2}` cell, but core hands the
+ * The extension's scanner finds every `{ojs}` cell, but core hands the
  * engine only the cells it assigned to it. A q2 that still handles `ojs` itself assigns no
  * bare `{ojs}` cell, so the engine must leave those alone.
  */

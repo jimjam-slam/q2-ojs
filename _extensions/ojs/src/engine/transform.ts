@@ -52,7 +52,7 @@ export interface Analysis {
 export interface AnalyzeOptions {
   /** Core's units. When given, only the cells core assigned to this engine are analyzed. */
   owned?: readonly WireUnit[];
-  /** Split `ojs1` blocks into one cell per top-level expression, as Quarto 1 does. */
+  /** Split version 1 blocks into one cell per top-level expression, as Quarto 1 does. */
   split?: boolean;
   /** Which syntax a bare `{ojs}` cell uses (the `ojs: version:` setting). Default 2. */
   version?: 1 | 2;
@@ -63,7 +63,7 @@ export function analyzeDocument(markdown: string, locate: Locate, options: Analy
   const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
   const languages = cells.map((cell) => resolveLanguage(cell.language, options.version ?? 2));
   const parsed = cells.map((cell) => parseCell(cell.source));
-  // Only `ojs1` is a module of many cells; Notebook Kit's `js` mode is one cell per block.
+  // Only 1.0 syntax is a module of many cells; Notebook Kit's `js` mode is one cell per block.
   const raw = parsed.map((p, i) =>
     options.split && languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
   );

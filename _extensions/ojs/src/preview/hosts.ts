@@ -25,7 +25,7 @@ import type { CellSpec } from "../runtime/reconciler.ts";
 export interface HostInput {
   language: OjsLanguage;
   /**
-   * The cell source. For a raw `{ojs1}`/`{ojs2}` block, the whole content
+   * The cell source. For a raw `{ojs}` block, the whole content
    * including `//|` options; for an engine block, the body the engine kept.
    */
   source: string;

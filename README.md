@@ -15,27 +15,26 @@ listed below.
 
 ## What it does
 
-- Three cell languages:
-  - **`{ojs}`**: a suggestion to write Observable JavaScript 2.0. It does what
-    `{ojs2}` does unless the document sets `ojs: version: 1`, which makes it
-    do what `{ojs1}` does (see below). Quarto 1 documents that use `{ojs}`
-    need that setting, or each cell renamed to `{ojs1}`, to keep their
-    Observable 1.0 syntax. Needs a q2 that lets an engine claim `ojs` (see
-    Known gaps).
-  - **`{ojs1}`**: the syntax of original Observable notebooks and Quarto 1's
-    `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports),
-    compiled with Notebook Kit's `ojs` mode.
-  - **`{ojs2}`**: Observable JavaScript, the language of Observable
-    Notebooks 2.0 (plain JavaScript; top-level declarations are reactive,
-    `display()` shows values), compiled with Notebook Kit's `js` mode.
-- The `ojs:` document setting chooses the syntax of a bare `{ojs}` cell, in
-  front matter or `_quarto.yml`. `{ojs1}` and `{ojs2}` cells ignore it:
+- One cell language, **`{ojs}`**, and one document setting, `ojs: version:`,
+  which chooses its syntax. Set it in front matter or `_quarto.yml`:
 
   ```yaml
   ojs:
-    version: 1   # 1 or 2; the default is 2
+    version: 2   # 1 or 2; the default is 2
   ```
 
+  - **Version 2** (the default) is Observable JavaScript, the language of
+    Observable Notebooks 2.0: plain JavaScript where top-level declarations
+    are reactive and `display()` shows values. It compiles with Notebook Kit's
+    `js` mode, one cell per block.
+  - **Version 1** is the syntax of original Observable notebooks and Quarto 1's
+    `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports). It
+    compiles with Notebook Kit's `ojs` mode, and a block with several
+    expressions becomes one cell per expression. A Quarto 1 document that uses
+    `{ojs}` needs `ojs: version: 1` to keep its syntax.
+
+  A document has one version: `{ojs1}` and `{ojs2}` are not cell languages.
+  `{ojs}` needs a q2 that lets an engine claim `ojs` (see Known gaps).
 - Cells are compiled at render time. **Syntax errors and names defined in more
   than one cell fail the render**, with `file:line:column` for each problem.
 - Rendered pages run cells with Notebook Kit's runtime, shipped with the page
@@ -82,15 +81,17 @@ only for TinyTeX and Chromium.
 ## Writing cells
 
 ````markdown
-```{ojs1}
-viewof radius = Inputs.range([5, 50], {value: 20, label: "Radius"})
+```{ojs}
+const radius = view(Inputs.range([5, 50], {value: 20, label: "Radius"}));
 ```
 
-```{ojs2}
+```{ojs}
 const area = Math.PI * radius ** 2;
 display(`Area: ${area.toFixed(0)}`);
 ```
 ````
+
+With `ojs: version: 1`, the first cell is `viewof radius = Inputs.range(…)`.
 
 Cell options go in `//|` lines at the top of a cell:
 
@@ -101,8 +102,8 @@ Cell options go in `//|` lines at the top of a cell:
 | `//| label: name` | Give the cell a stable identity, so live preview keeps its state while you edit it. |
 
 Libraries: the standard library provides `d3`, `Plot`, `Inputs`, `htl`, `md`,
-`tex` and more. In `{ojs2}` cells, import from npm with
-`import {median} from "npm:d3-array"`. In `{ojs1}` cells, static `import`
+`tex` and more. In version 2 documents, import from npm with
+`import {median} from "npm:d3-array"`. In version 1 documents, static `import`
 loads Observable notebooks (`import {chart} from "@d3/bar-chart"`), as it did
 in Quarto 1; use `require("d3-array@3")` (UMD packages) or
 `import("https://…")` for npm packages.
@@ -118,8 +119,8 @@ engine: [knitr, ojs]
 ojs_define(cars = head(mtcars, 3))
 ```
 
-```{ojs1}
-rows = transpose(cars)
+```{ojs}
+const rows = transpose(cars);
 ```
 ````
 
@@ -164,12 +165,11 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 
 **Needs a small q2 change to fix:**
 
-- **Bare `{ojs}` cells need a q2 that lets an engine claim `ojs`.** q2 lists
+- **`{ojs}` cells need a q2 that lets an engine claim `ojs`.** q2 lists
   `ojs` in `HANDLED_LANGUAGES` (`crates/quarto-core/src/engine/mod.rs`), so no
   extension can claim it, and Quarto 1 documents render their OJS cells as
   plain code blocks, with no warning. With a q2 that removes `ojs` from that
-  list, this extension claims `{ojs}` and compiles it as `{ojs2}`. Until then,
-  write `{ojs1}` or `{ojs2}`.
+  list, this extension claims `{ojs}`. Until then, `{ojs}` cells stay code blocks.
 - **`ojs_define` from R needs `engine: [knitr, ojs]`.** In an implicit engine
   sequence, q2 runs extension engines before knitr, and knitr only defines
   `ojs_define()` when it sees `{ojs…}` cells, which this engine has already
@@ -208,9 +208,9 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 - **`q2 preview --static` hides render errors.** The page falls back to its
   unexecuted form (all output, including R's, missing), and the error only
   appears in the terminal.
-- **Without the extension installed**, `{ojs1}`/`{ojs2}` fall back to Jupyter,
-  and the error doesn't mention OJS: "Engine 'jupyter' is registered but its
-  runtime is not available…".
+- **Without the extension installed**, a q2 that lets an engine claim `ojs`
+  renders `{ojs}` cells as code and warns (`Q-18-18`). Older q2 versions leave
+  them alone.
 
 **Limits of this proof of concept:**
 

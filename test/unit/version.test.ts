@@ -46,9 +46,9 @@ test("with version 1, a bare {ojs} block uses 1.0 syntax and splits per expressi
   assert.deepEqual(a.languages, ["ojs1"]);
 });
 
-test("an explicit {ojs2} cell ignores the version setting", () => {
-  const a = analyzeDocument("```{ojs2}\nx = 1\n```\n", locate, { split: true, version: 1 });
-  assert.deepEqual(a.languages, ["ojs2"]);
+test("a {ojs2} fence is not a cell, so the version setting is the only way to pick a syntax", () => {
+  const a = analyzeDocument("```{ojs2}\nconst x = 1;\n```\n", locate, { version: 1 });
+  assert.equal(a.cells.length, 0);
 });
 
 test("the engine reads the version from the document metadata", () => {

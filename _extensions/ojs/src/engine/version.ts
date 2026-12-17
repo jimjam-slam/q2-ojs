@@ -1,7 +1,8 @@
 /**
  * The `ojs: version:` document setting: which Observable syntax a bare `{ojs}`
- * cell uses. `1` is Observable 1.0 syntax (`{ojs1}`), `2` is Observable
- * JavaScript 2.0 (`{ojs2}`). `{ojs1}` and `{ojs2}` cells ignore it.
+ * cell uses. `1` is Observable 1.0 syntax (Notebook Kit's `ojs` mode), `2` is
+ * Observable JavaScript 2.0 (`js` mode). It is the only way to choose: the
+ * cell language is always `{ojs}`.
  */
 export type OjsVersion = 1 | 2;
 

@@ -47,7 +47,7 @@ function loadRuntime() {
   }
   return w.__q2ojsPreviewRuntime;
 }
-var RAW = /^\{(ojs[12]?)\}$/;
+var RAW = /^\{(ojs)\}$/;
 function attribute(attrs, name) {
   return attrs.find(([k]) => k === `data-${name}` || k === name)?.[1];
 }

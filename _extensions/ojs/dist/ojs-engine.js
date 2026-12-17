@@ -2,6 +2,76 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/**
+ * Cell source handling shared by the engine (Node) and the browser runtime.
+ *
+ * A cell's options are `//| key: value` lines at the top of the cell, as in
+ * Quarto 1 OJS. Values are YAML-style scalars (booleans, numbers, quoted or
+ * bare strings); nested YAML isn't supported and is kept as the raw string.
+ */
+
+                                                    
+
+                             
+                                              
+                                       
+                                                  
+               
+                                                                              
+                         
+ 
+
+const OPTION_LINE = /^\s*\/\/\|\s?(.*)$/;
+const KEY_VALUE = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/;
+
+/** Split a cell's source into its `//|` options and the remaining body. */
+function parseCell$1(source        )             {
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const options                              = {};
+  let i = 0;
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    const option = OPTION_LINE.exec(line);
+    if (option) {
+      const kv = KEY_VALUE.exec(option[1].trim());
+      if (kv) options[kv[1]] = parseScalar(kv[2]);
+      continue;
+    }
+    // Blank lines among the leading options don't end them.
+    if (line.trim() === "" && i + 1 < lines.length && OPTION_LINE.test(lines[i + 1])) continue;
+    break;
+  }
+  return { options, body: lines.slice(i).join("\n"), bodyLineOffset: i };
+}
+
+function parseScalar(raw        )              {
+  const value = raw.trim();
+  if (value === "true") return true;
+  if (value === "false") return false;
+  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
+  const quoted = /^(["'])(.*)\1$/.exec(value);
+  return quoted ? quoted[2] : value;
+}
+
+/**
+ * Normalize a cell body for hashing: line endings, trailing whitespace on each
+ * line, and leading or trailing blank lines don't change a cell's identity.
+ */
+function normalizeBody(body        )         {
+  return body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/\s+$/, ""))
+    .join("\n")
+    .replace(/^\n+|\n+$/g, "");
+}
+
+/** Read a boolean option, accepting only real booleans. */
+function booleanOption(options                             , key        , fallback         )          {
+  const value = options[key];
+  return typeof value === "boolean" ? value : fallback;
+}
+
 const defaultGlobals$2 = new Set([
     "Array",
     "ArrayBuffer",
@@ -6611,29 +6681,29 @@ function tokenizer(input, options) {
 }
 
 var acornNamespace = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    Node: Node$1,
-    Parser: Parser$1,
-    Position: Position$1,
-    SourceLocation: SourceLocation$1,
-    TokContext: TokContext$1,
-    Token: Token$1,
-    TokenType: TokenType$1,
-    defaultOptions: defaultOptions$1,
-    getLineInfo: getLineInfo$1,
-    isIdentifierChar: isIdentifierChar$1,
-    isIdentifierStart: isIdentifierStart$1,
-    isNewLine: isNewLine$1,
-    keywordTypes: keywords$2,
-    lineBreak: lineBreak$1,
-    lineBreakG: lineBreakG$1,
-    nonASCIIwhitespace: nonASCIIwhitespace$1,
-    parse: parse,
-    parseExpressionAt: parseExpressionAt,
-    tokContexts: types$2,
-    tokTypes: types$1$1,
-    tokenizer: tokenizer,
-    version: version$1
+  __proto__: null,
+  Node: Node$1,
+  Parser: Parser$1,
+  Position: Position$1,
+  SourceLocation: SourceLocation$1,
+  TokContext: TokContext$1,
+  Token: Token$1,
+  TokenType: TokenType$1,
+  defaultOptions: defaultOptions$1,
+  getLineInfo: getLineInfo$1,
+  isIdentifierChar: isIdentifierChar$1,
+  isIdentifierStart: isIdentifierStart$1,
+  isNewLine: isNewLine$1,
+  keywordTypes: keywords$2,
+  lineBreak: lineBreak$1,
+  lineBreakG: lineBreakG$1,
+  nonASCIIwhitespace: nonASCIIwhitespace$1,
+  parse: parse,
+  parseExpressionAt: parseExpressionAt,
+  tokContexts: types$2,
+  tokTypes: types$1$1,
+  tokenizer: tokenizer,
+  version: version$1
 });
 
 function syntaxError(message, node, input) {
@@ -13570,7 +13640,7 @@ const SCOPE_FUNCTION$2 = 2;
 const SCOPE_ASYNC$2 = 4;
 const SCOPE_GENERATOR$2 = 8;
 
-function parseCell$1(input, {tag, raw, globals, ...options} = {}) {
+function parseCell(input, {tag, raw, globals, ...options} = {}) {
   let cell;
   // Parse empty input as JavaScript to keep ensure resulting ast
   // is consistent for all empty input cases.
@@ -13951,7 +14021,7 @@ function parseFeatures$1(cell, input) {
 }
 
 function transpileObservable(input, options) {
-    const cell = parseCell$1(input);
+    const cell = parseCell(input);
     if (!cell.body)
         return transpileJavaScript(input);
     if (isImportCell(cell))
@@ -14151,8 +14221,9 @@ function deat(input) {
 
 /** Cell language → Notebook Kit mode (design D1). */
 /**
- * `ojs1` is Observable 1.0 syntax (Notebook Kit's `ojs` mode); `ojs2` is Observable JavaScript 2.0
- * (`js` mode). A bare `{ojs}` cell, Quarto 1's name for its cells, is a suggestion to write 2.0.
+ * Documents write `{ojs}` and the `ojs: version:` setting picks the syntax. `ojs1` (Observable 1.0,
+ * Notebook Kit's `ojs` mode) and `ojs2` (Observable JavaScript 2.0, `js` mode) are the internal
+ * names of the two syntaxes, not cell languages. A bare `ojs` is 2.0, the default.
  */
 const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" }         ;
 
@@ -14160,15 +14231,11 @@ const MODES = { ojs: "js", ojs1: "ojs", ojs2: "js" }         ;
                                                        
 
 /**
- * The language a cell is compiled as: a bare `ojs` becomes `ojs1` or `ojs2`
- * by the document's `ojs: version:` setting, and the others are unchanged.
+ * The syntax a cell is compiled as: `ojs` becomes `ojs1` or `ojs2` by the
+ * document's `ojs: version:` setting, and the internal names are unchanged.
  */
 function resolveLanguage(language             , version       )              {
   return language === "ojs" ? (`ojs${version}`               ) : language;
-}
-
-function isOjsLanguage(language        )                          {
-  return Object.hasOwn(MODES, language);
 }
 
 /** A compiled cell, as JSON-safe data (the `.ojs-def` payload). */
@@ -14260,76 +14327,6 @@ function definedNames(definition                )           {
 }
 
 /**
- * Cell source handling shared by the engine (Node) and the browser runtime.
- *
- * A cell's options are `//| key: value` lines at the top of the cell, as in
- * Quarto 1 OJS. Values are YAML-style scalars (booleans, numbers, quoted or
- * bare strings); nested YAML isn't supported and is kept as the raw string.
- */
-
-                                                    
-
-                             
-                                              
-                                       
-                                                  
-               
-                                                                              
-                         
- 
-
-const OPTION_LINE = /^\s*\/\/\|\s?(.*)$/;
-const KEY_VALUE = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/;
-
-/** Split a cell's source into its `//|` options and the remaining body. */
-function parseCell(source        )             {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  const options                              = {};
-  let i = 0;
-  for (; i < lines.length; i++) {
-    const line = lines[i];
-    const option = OPTION_LINE.exec(line);
-    if (option) {
-      const kv = KEY_VALUE.exec(option[1].trim());
-      if (kv) options[kv[1]] = parseScalar(kv[2]);
-      continue;
-    }
-    // Blank lines among the leading options don't end them.
-    if (line.trim() === "" && i + 1 < lines.length && OPTION_LINE.test(lines[i + 1])) continue;
-    break;
-  }
-  return { options, body: lines.slice(i).join("\n"), bodyLineOffset: i };
-}
-
-function parseScalar(raw        )              {
-  const value = raw.trim();
-  if (value === "true") return true;
-  if (value === "false") return false;
-  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
-  const quoted = /^(["'])(.*)\1$/.exec(value);
-  return quoted ? quoted[2] : value;
-}
-
-/**
- * Normalize a cell body for hashing: line endings, trailing whitespace on each
- * line, and leading or trailing blank lines don't change a cell's identity.
- */
-function normalizeBody(body        )         {
-  return body
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/\s+$/, ""))
-    .join("\n")
-    .replace(/^\n+|\n+$/g, "");
-}
-
-/** Read a boolean option, accepting only real booleans. */
-function booleanOption(options                             , key        , fallback         )          {
-  const value = options[key];
-  return typeof value === "boolean" ? value : fallback;
-}
-
-/**
  * Stable cell keys (design D4): the engine and the browser must compute the
  * same key for the same cell, so this module is pure and synchronous.
  *
@@ -14377,11 +14374,11 @@ function cellKeys(cells                     )           {
 }
 
 /**
- * Find `{ojs}`, `{ojs1}` and `{ojs2}` cells in the markdown an engine receives.
+ * Find `{ojs}` cells in the markdown an engine receives.
  *
  * Line-based, following CommonMark fences: an opening fence is 3+ backticks
  * or tildes; it closes at a line of the same character, at least as long.
- * Fences of other languages are skipped whole, so an `{ojs2}` example shown
+ * Fences of other languages are skipped whole, so an `{ojs}` example shown
  * inside a ````markdown block isn't treated as a cell.
  */
 
@@ -14401,7 +14398,7 @@ function cellKeys(cells                     )           {
  
 
 const OPEN = /^([ \t]*)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/;
-const OJS_INFO = /^\{(ojs\d?)(?:[ \t][^}]*)?\}$/;
+const OJS_INFO = /^\{(ojs)(?:[ \t][^}]*)?\}$/;
 
                 
                
@@ -14444,7 +14441,7 @@ function scanCells(markdown        )                {
     while (close < lines.length && !isClosing(lines[close].text, char, fence.length)) close++;
 
     const language = OJS_INFO.exec(info)?.[1];
-    if (language !== undefined && isOjsLanguage(language) && close < lines.length) {
+    if (language !== undefined && close < lines.length) {
       const contentStart = lines[i].next;
       const contentEnd = lines[close].start;
       cells.push({
@@ -20599,7 +20596,7 @@ function pieceOf(body        , start        , end        )        {
 /**
  * Core's execution units, and which of the engine's scanned cells they cover.
  *
- * The extension's scanner finds every `{ojs}`, `{ojs1}` and `{ojs2}` cell, but core hands the
+ * The extension's scanner finds every `{ojs}` cell, but core hands the
  * engine only the cells it assigned to it. A q2 that still handles `ojs` itself assigns no
  * bare `{ojs}` cell, so the engine must leave those alone.
  */
@@ -20685,7 +20682,7 @@ function ownedCells                                (cells              , units  
                                  
                                                                                             
                               
-                                                                                      
+                                                                                         
                   
                                                                                         
                   
@@ -20695,8 +20692,8 @@ function analyzeDocument(markdown        , locate        , options              
   const scanned = scanCells(markdown);
   const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
   const languages = cells.map((cell) => resolveLanguage(cell.language, options.version ?? 2));
-  const parsed = cells.map((cell) => parseCell(cell.source));
-  // Only `ojs1` is a module of many cells; Notebook Kit's `js` mode is one cell per block.
+  const parsed = cells.map((cell) => parseCell$1(cell.source));
+  // Only 1.0 syntax is a module of many cells; Notebook Kit's `js` mode is one cell per block.
   const raw = parsed.map((p, i) =>
     options.split && languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
   );
@@ -20966,8 +20963,9 @@ function recordInfo() {
 
 /**
  * The `ojs: version:` document setting: which Observable syntax a bare `{ojs}`
- * cell uses. `1` is Observable 1.0 syntax (`{ojs1}`), `2` is Observable
- * JavaScript 2.0 (`{ojs2}`). `{ojs1}` and `{ojs2}` cells ignore it.
+ * cell uses. `1` is Observable 1.0 syntax (Notebook Kit's `ojs` mode), `2` is
+ * Observable JavaScript 2.0 (`js` mode). It is the only way to choose: the
+ * cell language is always `{ojs}`.
  */
                                
 
@@ -20986,7 +20984,7 @@ function bareVersion(options        )             {
 /**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
- * Claims `{ojs1}` and `{ojs2}` cells, compiles them with Notebook Kit at
+ * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles them with Notebook Kit at
  * render time, replaces each with the cell markup (design D3), and ships the
  * page runtime as an html dependency (D6). Compile errors and names defined
  * in more than one cell fail the render (D5).
@@ -21081,7 +21079,7 @@ const ojsEngine                           = {
   },
 
   claimsLanguage(language        )                                          {
-    return isOjsLanguage(language) ? PRIMARY : false;
+    return language === "ojs" ? PRIMARY : false;
   },
 
   claimsFile()          {

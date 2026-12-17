@@ -4,19 +4,13 @@ version: 0.0.1
 contributes:
   engines:
     - path: dist/ojs-engine.js
-      # Static declarations for q2's pass-1 engine resolution: `{ojs}`, `{ojs1}`
-      # and `{ojs2}` resolve to this engine without loading it. A q2 whose
-      # HANDLED_LANGUAGES still lists `ojs` never offers it, so bare `{ojs}`
-      # needs a q2 that lets an engine claim it.
+      # Static declaration for q2's pass-1 engine resolution: `{ojs}` resolves
+      # to this engine without loading it. A q2 whose HANDLED_LANGUAGES still
+      # lists `ojs` never offers it, so `{ojs}` needs a q2 that lets an engine
+      # claim it. The document's `ojs: version:` setting picks the syntax.
       name: ojs
       claims:
         ojs:
-          kind: primary
-          priority: 1
-        ojs1:
-          kind: primary
-          priority: 1
-        ojs2:
           kind: primary
           priority: 1
       file-extensions: []

@@ -26,8 +26,8 @@ q2 render test/e2e/syntax-errors.qmd
 ```
 ```
 Error: Execution failed in ojs: 2 problems in OJS cells:
-  …/test/e2e/syntax-errors.qmd:10:7: ojs2 cell: Unexpected token
-  …/test/e2e/syntax-errors.qmd:14:8: ojs1 cell: Unexpected token
+  …/test/e2e/syntax-errors.qmd:10:7: ojs cell: Unexpected token
+  …/test/e2e/syntax-errors.qmd:14:8: ojs cell: Unexpected token
 ```
 Both locations match the source (the first counts its `//| echo: false` line). An earlier build reported columns one too high, which is how q2's off-by-one source map inside code blocks was found (design S12).
 
@@ -50,14 +50,14 @@ The HTML has three `.ojs-cell` Divs with `data-ojs-key`, `data-ojs-mode`, `data-
 ## Render: examples
 
 ```bash
-q2 render examples/ojs1.qmd
-q2 render examples/ojs2.qmd
+q2 render examples/version1.qmd
+q2 render examples/version2.qmd
 q2 render examples/knitr-ojs-define.qmd
 ```
 
-**`ojs1.qmd`** (Observable 1.0 syntax). The `viewof radius` slider drives `area = 1257` and an SVG circle; `mutable clicks` with a button: two clicks gave "The button has been clicked 2 times."; `require("d3-array@3")` loaded (the shim), `sum` gave 10; `import {chart} from "@d3/bar-chart"` drew the notebook's chart, 26 bars, 782 px wide. That last cell first failed with `Failed to execute 'observe' on 'ResizeObserver'`: Notebook Kit looks up the element `width` measures when its module loads, which on a rendered page is before `<main>` or `<body>` exist. The runtime now overrides `width` to look it up on first use.
+**`version1.qmd`** (Observable 1.0 syntax). The `viewof radius` slider drives `area = 1257` and an SVG circle; `mutable clicks` with a button: two clicks gave "The button has been clicked 2 times."; `require("d3-array@3")` loaded (the shim), `sum` gave 10; `import {chart} from "@d3/bar-chart"` drew the notebook's chart, 26 bars, 782 px wide. That last cell first failed with `Failed to execute 'observe' on 'ResizeObserver'`: Notebook Kit looks up the element `width` measures when its module loads, which on a rendered page is before `<main>` or `<body>` exist. The runtime now overrides `width` to look it up on first use.
 
-**`ojs2.qmd`** (Observable JavaScript). "Mean: 17.8°"; a `view(Inputs.range(…))` threshold; "3 of 6 days at or above 18°"; a Plot bar chart (6 bars, threshold rule); `import {median} from "npm:d3-array"` gave "Median: 18°". Setting the threshold to 22 gave "1 of 6 days at or above 22°" and exactly one highlighted bar.
+**`version2.qmd`** (Observable JavaScript). "Mean: 17.8°"; a `view(Inputs.range(…))` threshold; "3 of 6 days at or above 18°"; a Plot bar chart (6 bars, threshold rule); `import {median} from "npm:d3-array"` gave "Median: 18°". Setting the threshold to 22 gave "1 of 6 days at or above 22°" and exactly one highlighted bar.
 
 **`knitr-ojs-define.qmd`** (R → OJS, `engine: [knitr, ojs]`). R's data frame arrived column-oriented (`Object {mpg: Array(3), cyl: Array(3), …}`); `transpose(cars)` gave three rows; "First row: 21 mpg, 6 cylinders".
 
@@ -86,10 +86,10 @@ q2 render examples/knitr-ojs-define.qmd
 | Case | Observed |
 |---|---|
 | Live preview, typing a syntax error | Handled in the browser: badge over the last good output (above) |
-| Live preview, single-engine page with an OJS syntax error | Source shown, a Warning badge; details: "[Q-PREVIEW-CAP-1] Engine capture failed … Execution failed in ojs: 1 problem in OJS cells: …/ojs-error-only.qmd:8:7: ojs2 cell: Unexpected token" |
+| Live preview, single-engine page with an OJS syntax error | Source shown, a Warning badge; details: "[Q-PREVIEW-CAP-1] Engine capture failed … Execution failed in ojs: 1 problem in OJS cells: …/ojs-error-only.qmd:8:7: ojs cell: Unexpected token" |
 | Live preview, single-engine page with an R error (`stop()`) | Source shown, a Warning badge; no crash |
 | Live preview, `engine: [knitr, ojs]` page, syntax error in an OJS cell, then Re-execute | **The preview app crashed** to a blank page: "Minified React error #31 … object with keys {val}" in q2's preview UI (`meta-*.js`), not in this extension's code |
 | Live preview, the same page with an R error instead (OJS fine) | **Same crash** on load |
-| `q2 preview --static`, the same page with an OJS syntax error, on open | The render failed with "…/knitr-ojs-define.qmd:22:40: ojs2 cell: Unexpected token" **in the terminal only**; the browser showed the unexecuted page (all cells as source, R's output lost) with no error indication |
+| `q2 preview --static`, the same page with an OJS syntax error, on open | The render failed with "…/knitr-ojs-define.qmd:22:40: ojs cell: Unexpected token" **in the terminal only**; the browser showed the unexecuted page (all cells as source, R's output lost) with no error indication |
 
 So the crash appears only when a multi-engine document's capture fails, whichever engine fails; each engine failing alone is handled. Without Jupyter, `[knitr, jupyter]` wasn't tried, so "any multi-engine document" is a likely but untested generalization. The rule that compile errors fail the render stays: the problems are in q2's handling of a failed multi-engine capture and its static-mode fallback, and softening our engine via `isInteractiveSession` would only hide them.

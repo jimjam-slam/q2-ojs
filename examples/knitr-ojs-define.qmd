@@ -10,14 +10,14 @@ ojs_define(cars = head(mtcars, 3))
 nrow(mtcars)
 ```
 
-```{ojs2}
+```{ojs}
 display(cars);
 ```
 
-```{ojs1}
-rows = transpose(cars)
+```{ojs}
+const rows = transpose(cars);
 ```
 
-```{ojs2}
+```{ojs}
 display(`First row: ${rows[0].mpg} mpg, ${rows[0].cyl} cylinders`);
 ```

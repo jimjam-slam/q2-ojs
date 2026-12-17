@@ -1,7 +1,7 @@
 /**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
- * Claims `{ojs1}` and `{ojs2}` cells, compiles them with Notebook Kit at
+ * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles them with Notebook Kit at
  * render time, replaces each with the cell markup (design D3), and ships the
  * page runtime as an html dependency (D6). Compile errors and names defined
  * in more than one cell fail the render (D5).
@@ -25,7 +25,6 @@ import type {
   LanguageClaim,
 } from "@quarto/types";
 
-import { isOjsLanguage } from "./shared/compile.ts";
 import { analyzeDocument, formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
 import { buildNotebook, coreWillPresent, recordInfo, type WireUnit } from "./engine/record.ts";
 import { bareVersion } from "./engine/version.ts";
@@ -118,7 +117,7 @@ const ojsEngine: ExecutionEngineDiscovery = {
   },
 
   claimsLanguage(language: string): boolean | number | LanguageClaim | null {
-    return isOjsLanguage(language) ? PRIMARY : false;
+    return language === "ojs" ? PRIMARY : false;
   },
 
   claimsFile(): boolean {

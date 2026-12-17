@@ -4,12 +4,13 @@ title: Syntax errors
 
 Some text first.
 
-```{ojs2}
+```{ojs}
 //| echo: false
 const x = 1;
 const = ;
 ```
 
-```{ojs1}
-y = 1; z = 2
+```{ojs}
+const y = 1;
+const = ;
 ```

@@ -32,7 +32,8 @@ const cells: [string, string][] = [
   ["ojs2", "//| label: chart\nconst c = x;"],
   ["ojs1", "y = x + 1"],
 ];
-const engineMarkdown = cells.map(([lang, src]) => "```{" + lang + "}\n" + src + "\n```\n").join("\n");
+// Keys come from the source and options, not the syntax, so every fence is `{ojs}`.
+const engineMarkdown = cells.map(([, src]) => "```{ojs}\n" + src + "\n```\n").join("\n");
 
 function engineKeys(): string[] {
   const { markdown } = transformDocument(engineMarkdown, () => ({ file: "doc.qmd", line: 1 }));
