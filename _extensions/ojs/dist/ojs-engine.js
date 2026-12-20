@@ -20884,18 +20884,57 @@ function coreWillPresent(options        )          {
   return Array.isArray(o.units) && o.presentedBy === "core";
 }
 
-function outputHtml(analysis          , i        , piece               )         {
+function outputHtml(analysis          , i        , piece               , hidden = false)         {
   const { languages, parsed } = analysis;
   const mode = MODES[languages[i]];
   const attrs =
     `data-ojs-key="${escapeAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
     `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +
-    `data-ojs-output="${booleanOption(parsed[i].options, "output", true)}"`;
+    `data-ojs-output="${!hidden && booleanOption(parsed[i].options, "output", true)}"`;
   const def = piece.compiled.ok ? jsonForScript(piece.compiled.definition) : "null";
   return (
     `<div class="ojs-cell" ${attrs}><div class="ojs-output"></div>` +
     `<script type="application/json" class="ojs-def">${def}</script></div>`
   );
+}
+
+/** The document's `execute:` options, which a cell's own options override. */
+                                                   
+
+/** Read the `execute:` scope from the execute options (format first, then the metadata). */
+function executeScope(options        )               {
+  const format = (options                                                                        ).format;
+  const scope = format?.execute ?? format?.metadata?.execute;
+  return scope && typeof scope === "object" ? (scope                ) : {};
+}
+
+/**
+ * Whether core's presenter will drop every output of cell `i`: `output: false`
+ * or `include: false`, on the cell or in the document's `execute:` scope. Core
+ * always enforces these, but an OJS cell's output is also where its
+ * definition lives, and a hidden cell must still run (as in Quarto 1).
+ */
+function outputsDropped(analysis          , i        , scope              )          {
+  const flag = (key        ) => {
+    const own = analysis.parsed[i].options[key];
+    if (typeof own === "boolean") return own;
+    return typeof scope[key] === "boolean" ? (scope[key]           ) : true;
+  };
+  return !flag("output") || !flag("include");
+}
+
+/**
+ * For each cell whose outputs core drops, the cell that carries its
+ * definitions instead: the next cell whose outputs reach the page, else the
+ * previous one. `undefined` when no cell's outputs reach the page.
+ */
+function carriers(dropped                    )                         {
+  return dropped.map((d, i) => {
+    if (!d) return i;
+    for (let j = i + 1; j < dropped.length; j++) if (!dropped[j]) return j;
+    for (let j = i - 1; j >= 0; j--) if (!dropped[j]) return j;
+    return undefined;
+  });
 }
 
 /** nbformat stores text as a list of lines, each but the last keeping its newline. */
@@ -20909,7 +20948,7 @@ function asLines(text        )           {
  * position (`alignment: "positional"`). `file` is the source name core's map
  * knows; `line` is the unit's line as core sent it.
  */
-function buildNotebook(analysis          , units                     , file        ) {
+function buildNotebook(analysis          , units                     , file        , scope               = {}) {
   const owned = ownedCellUnits(units);
   if (owned.length !== analysis.cells.length) {
     throw new Error(
@@ -20917,8 +20956,21 @@ function buildNotebook(analysis          , units                     , file     
         `the scanners disagree, so no record can be built`,
     );
   }
+  // A cell whose outputs core drops still has to run, so its definitions ride on a
+  // visible cell's outputs, marked not to display. Its own outputs are left empty.
+  const dropped = analysis.cells.map((_, i) => outputsDropped(analysis, i, scope));
+  const carrier = carriers(dropped);
   const cells = analysis.cells.map((cell, i) => {
     const pieces = analysis.pieces[i];
+    // One output per top-level expression; each follows the lines of its own
+    // expression, counted in the body without its `//|` option lines.
+    const own = dropped[i] ? [] : pieces.map((piece) => ({ html: outputHtml(analysis, i, piece), anchor: piece.endLine + 1 }));
+    // Carried definitions go after the cell's own outputs.
+    const end = pieces[pieces.length - 1].endLine + 1;
+    const carried = analysis.cells.flatMap((_, h) =>
+      h !== i && carrier[h] === i ? analysis.pieces[h].map((piece) => ({ html: outputHtml(analysis, h, piece, true), anchor: end })) : [],
+    );
+    const outputs = [...own, ...carried];
     return {
       cell_type: "code",
       id: String(i + 1),
@@ -20929,16 +20981,14 @@ function buildNotebook(analysis          , units                     , file     
           language: cell.language,
           file,
           line: owned[i].line,
-          // One output per top-level expression; each follows the lines of its own
-          // expression, counted in the body without its `//|` option lines.
-          output_anchors: pieces.map((piece) => piece.endLine + 1),
+          output_anchors: outputs.map((o) => o.anchor),
           expression_starts: pieces.map((piece) => piece.startLine),
         },
       },
       source: asLines(cell.source),
-      outputs: pieces.map((piece) => ({
+      outputs: outputs.map((o) => ({
         output_type: "display_data",
-        data: { "text/html": asLines(outputHtml(analysis, i, piece)) },
+        data: { "text/html": asLines(o.html) },
         metadata: {},
       })),
     };
@@ -21059,7 +21109,7 @@ function executeOjsRecord(markdown              , source        , options       
                            ;
   if (analysis.cells.length > 0) {
     result.htmlDependencies = [runtimeDependency()];
-    result.notebook = buildNotebook(analysis, units, source);
+    result.notebook = buildNotebook(analysis, units, source, executeScope(options));
     result.recordInfo = recordInfo();
   }
   return result;

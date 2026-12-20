@@ -26,7 +26,7 @@ import type {
 } from "@quarto/types";
 
 import { analyzeDocument, formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
-import { buildNotebook, coreWillPresent, recordInfo, type WireUnit } from "./engine/record.ts";
+import { buildNotebook, coreWillPresent, executeScope, recordInfo, type WireUnit } from "./engine/record.ts";
 import { bareVersion } from "./engine/version.ts";
 
 // Inlined from `@quarto/api/claims` (`primary(1)`): the package isn't
@@ -97,7 +97,7 @@ function executeOjsRecord(markdown: MappedString, source: string, options: objec
     Record<string, unknown>;
   if (analysis.cells.length > 0) {
     result.htmlDependencies = [runtimeDependency()];
-    result.notebook = buildNotebook(analysis, units, source);
+    result.notebook = buildNotebook(analysis, units, source, executeScope(options));
     result.recordInfo = recordInfo();
   }
   return result;
