@@ -3,9 +3,9 @@
  * shims Quarto 1 and Observable 1.0 documents expect.
  *
  * Notebook Kit 2.x dropped `require` in favour of ES module imports (spike S5).
- * `{ojs1}` cells still use it (`d3 = require("d3@7")`), so it comes back here,
+ * Observable 1.0 cells (`ojs: version: 1`) still use it (`d3 = require("d3@7")`), so it comes back here,
  * backed by d3-require resolving against jsDelivr, as in Quarto 1. It loads
- * UMD/AMD bundles only; ESM-only packages need `import()` or `{ojs2}`.
+ * UMD/AMD bundles only; ESM-only packages need `import()` or `ojs: version: 2`.
  */
 
 import { library } from "@observablehq/notebook-kit/runtime";

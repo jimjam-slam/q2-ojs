@@ -1,13 +1,13 @@
 /**
- * Find `{ojs1}` / `{ojs2}` cells in the markdown an engine receives.
+ * Find `{ojs}` cells in the markdown an engine receives.
  *
  * Line-based, following CommonMark fences: an opening fence is 3+ backticks
  * or tildes; it closes at a line of the same character, at least as long.
- * Fences of other languages are skipped whole, so an `{ojs2}` example shown
+ * Fences of other languages are skipped whole, so an `{ojs}` example shown
  * inside a ````markdown block isn't treated as a cell.
  */
 
-import { isOjsLanguage, type OjsLanguage } from "../shared/compile.ts";
+import { type OjsLanguage } from "../shared/compile.ts";
 
 export interface ScannedCell {
   language: OjsLanguage;
@@ -24,7 +24,7 @@ export interface ScannedCell {
 }
 
 const OPEN = /^([ \t]*)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/;
-const OJS_INFO = /^\{(ojs\d)(?:[ \t][^}]*)?\}$/;
+const OJS_INFO = /^\{(ojs)(?:[ \t][^}]*)?\}$/;
 
 interface Line {
   text: string;
@@ -67,7 +67,7 @@ export function scanCells(markdown: string): ScannedCell[] {
     while (close < lines.length && !isClosing(lines[close].text, char, fence.length)) close++;
 
     const language = OJS_INFO.exec(info)?.[1];
-    if (language !== undefined && isOjsLanguage(language) && close < lines.length) {
+    if (language !== undefined && close < lines.length) {
       const contentStart = lines[i].next;
       const contentEnd = lines[close].start;
       cells.push({

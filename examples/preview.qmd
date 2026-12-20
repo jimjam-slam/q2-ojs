@@ -14,16 +14,16 @@ flowchart LR
   a --> b
 ```
 
-```{ojs1}
-viewof n = Inputs.range([0, 10], {value: 4, step: 1})
+```{ojs}
+const n = view(Inputs.range([0, 10], {value: 4, step: 1}));
 ```
 
-```{ojs2}
+```{ojs}
 //| echo: false
 const doubled = n * 2;
 display(doubled);
 ```
 
-```{ojs2}
+```{ojs}
 display(`n cubed is ${n * n * n}`);
 ```

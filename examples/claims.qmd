@@ -1,20 +1,23 @@
 ---
-title: "Claims: ojs1, ojs2 and bare ojs"
+title: "Claims: ojs"
 ---
 
-Only OJS cells: should resolve to the `ojs` engine alone.
+Only OJS cells: should resolve to the `ojs` engine alone (with a q2 that lets an engine claim `ojs`).
 
-```{ojs1}
-viewof x = Inputs.range([0, 10], {value: 3})
+A `{ojs}` cell compiles as Observable JavaScript 2.0 unless the document sets
+`ojs: version: 1` (see `version1.qmd`). It resolves to this engine only with a
+q2 that lets an engine claim `ojs`; with any other q2 it stays a code block.
+
+```{ojs}
+const x = view(Inputs.range([0, 10], {value: 3}));
 ```
 
-```{ojs2}
+```{ojs}
 const y = x * 2;
 display(y);
 ```
 
-A bare Quarto 1 cell, which no engine can claim:
-
 ```{ojs}
-z = 1
+const z = x + 1;
+display(z);
 ```
