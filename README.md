@@ -1,17 +1,16 @@
 # Observable JavaScript for Quarto 2
 
-A proof-of-concept engine extension that brings Observable JavaScript (OJS) to
+An engine extension that brings Observable JavaScript (OJS) to
 [Quarto 2 (q2)](https://github.com/quarto-dev/q2), built on Observable's
-[Notebook Kit](https://github.com/observablehq/notebook-kit). It was written to
-test, for [quarto-dev discussion #14877](https://github.com/orgs/quarto-dev/discussions/14877),
-whether OJS can live entirely in a third-party extension. The short answer:
-mostly yes, with a handful of small q2 changes that would close the gaps
-listed below.
+[Notebook Kit](https://github.com/observablehq/notebook-kit). It started as a
+proof of concept for
+[quarto-dev discussion #14877](https://github.com/orgs/quarto-dev/discussions/14877),
+which asked whether OJS could live entirely in a third-party extension. It can,
+with the gaps listed below.
 
 > [!WARNING]
-> This is a proof of concept, built against a q2 nightly
-> (`0.36.0-nightly.20261024`). q2 is pre-release and its extension surfaces
-> are changing.
+> Built against a q2 nightly (`2.0.55-nightly.20261220`). q2 is pre-release and
+> its extension surfaces are changing.
 
 ## What it does
 
@@ -30,25 +29,29 @@ listed below.
   - **Version 1** is the syntax of original Observable notebooks and Quarto 1's
     `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports). It
     compiles with Notebook Kit's `ojs` mode, and a block with several
-    expressions becomes one cell per expression. A Quarto 1 document that uses
-    `{ojs}` needs `ojs: version: 1` to keep its syntax.
+    expressions becomes one cell per expression, each followed by its own
+    output, as in Quarto 1. A Quarto 1 document that uses `{ojs}` needs
+    `ojs: version: 1` to keep its syntax.
 
   A document has one version: `{ojs1}` and `{ojs2}` are not cell languages.
-  `{ojs}` needs a q2 that lets an engine claim `ojs` (see Known gaps).
 - Cells are compiled at render time. **Syntax errors and names defined in more
   than one cell fail the render**, with `file:line:column` for each problem.
+- The engine returns its cells to q2 as an execution record, and q2 lays out
+  the page: source boxes, code copying, `echo` and the other cell options.
 - Rendered pages run cells with Notebook Kit's runtime, shipped with the page
   (one script, shared across a website in `site_libs`), so the runtime itself
   needs no network.
 - Mixes with R: `ojs_define()` in knitr cells passes data to OJS cells.
 - **Live preview**: with the preview component, cells run in `q2 preview` and
-  update as you edit, keeping state (like a slider's value) across unrelated
-  edits.
+  Quarto Hub, and update as you edit, keeping state (like a slider's value)
+  across edits.
 
 ## Requirements
 
-- q2 with TypeScript engine extensions (tested with nightly
-  `0.36.0-nightly.20261024`).
+- A q2 that lets an extension claim `{ojs}` cells
+  ([quarto-dev/q2#1646](https://github.com/quarto-dev/q2/pull/1646)): nightly
+  `2.0.55-nightly.20261220` or later. With an older q2, `{ojs}` cells stay
+  code blocks.
 - Node.js 24 or newer, which q2 uses to run TypeScript engines. Point
   `QUARTO_NODE` at it if it isn't first on your `PATH`.
 
@@ -93,12 +96,15 @@ display(`Area: ${area.toFixed(0)}`);
 
 With `ojs: version: 1`, the first cell is `viewof radius = Inputs.range(…)`.
 
-Cell options go in `//|` lines at the top of a cell:
+Cell options go in `//|` lines at the top of a cell. `echo`, `output` and
+`include` can also be set for a whole document under `execute:`, and a cell's
+own option wins.
 
 | Option | Effect |
 |---|---|
 | `//| echo: false` | Hide the source; the cell still runs. |
-| `//| output: false` | Hide the cell's values. Errors are still shown. |
+| `//| output: false` | Hide the cell's values; the cell still runs. Errors are still shown. |
+| `//| include: false` | Hide the source and the values; the cell still runs. |
 | `//| label: name` | Give the cell a stable identity, so live preview keeps its state while you edit it. |
 
 Libraries: the standard library provides `d3`, `Plot`, `Inputs`, `htl`, `md`,
@@ -131,13 +137,16 @@ see the known gaps below.
 ### Live preview (optional)
 
 Rendered pages, and `q2 preview --static`, work without any extra setup. The
-live `q2 preview` is different: it draws pages in the browser and doesn't
-re-run engines as you type, so on its own it shows OJS cells as plain code.
+live `q2 preview`, and Quarto Hub, draw pages in the browser, so on their own
+they show OJS cells as code with an empty output.
 
-Adding the preview component makes OJS cells run in live preview too:
+Adding the preview component makes OJS cells run there too:
 
-- cells update as you edit, without re-executing anything;
-- inputs keep their state (a slider's value, say) across unrelated edits;
+- cells run as soon as the page opens, from the engine's last run;
+- a cell you edit is compiled in the browser as you type, with the document's
+  `ojs: version:`, without re-executing anything;
+- inputs keep their state (a slider's value, say) across edits, including
+  edits to the cell itself once the engine runs again;
 - a cell that stops compiling while you type keeps its last good output under
   an error badge.
 
@@ -158,6 +167,19 @@ Keep the backslash before the leading `_`. q2 parses front-matter strings as
 markdown, quoted or not, so `"_extensions/…"` starts emphasis and fails; the
 backslash escapes it.
 
+We recommend letting q2 re-run the engine whenever you save:
+
+```yaml
+# _quarto.yml
+preview:
+  engine: auto
+```
+
+With the default, `manual`, the preview shows a Re-execute button once code has
+changed. Until the engine runs again, an edited version 1 block's outputs all
+follow the block, rather than each following its own expression. In Quarto
+Hub, the engine only re-runs on edits that are saved to disk (`--allow-edit`).
+
 The first time a page with OJS cells is previewed, Notebook Kit is loaded from
 jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 
@@ -165,19 +187,17 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 
 **Needs a small q2 change to fix:**
 
-- **`{ojs}` cells need a q2 that lets an engine claim `ojs`.** q2 lists
-  `ojs` in `HANDLED_LANGUAGES` (`crates/quarto-core/src/engine/mod.rs`), so no
-  extension can claim it, and Quarto 1 documents render their OJS cells as
-  plain code blocks, with no warning. With a q2 that removes `ojs` from that
-  list, this extension claims `{ojs}`. Until then, `{ojs}` cells stay code blocks.
-- **`ojs_define` from R needs `engine: [knitr, ojs]`.** In an implicit engine
-  sequence, q2 runs extension engines before knitr, and knitr only defines
-  `ojs_define()` when it sees `{ojs…}` cells, which this engine has already
-  replaced. Without the line, R fails with `could not find function
-  "ojs_define"`.
+- **`ojs_define` from R needs `engine: [knitr, ojs]`.** Without that line, R
+  fails with `could not find function "ojs_define"`.
 - **`ojs_define` from Python or Julia isn't available.** Quarto 1 installed it
   into Jupyter kernels; q2's Jupyter engine doesn't. (Not tested: Jupyter
   wasn't available here.)
+- **`output: false` and `include: false` rely on a workaround.** q2 drops all
+  of a hidden cell's outputs, for every engine, but an OJS cell's output is the
+  compiled code the page runs. So the engine attaches a hidden cell's code to
+  the nearest visible cell instead. If a document has no visible cell, its
+  hidden cells don't run; in live preview, while you edit the cell that carries
+  them, they're missing until the engine runs again.
 - **Errors are all-or-nothing at render time.** q2 drops warnings from
   TypeScript engines, so the engine can't report a problem without failing the
   render.
@@ -202,17 +222,25 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
   With both, this extension's `_extension.yml` could contribute the component,
   and every document in a project with the extension installed would get live
   preview without any setup.
+- **Render components can't read document metadata**, so the preview component
+  takes a document's `ojs: version:` from the engine's output on the page. A
+  new document, or one whose every cell has been edited since the engine last
+  ran, uses the default, 2, until the engine runs.
+- **Quarto Hub warns that no OJS engine is installed** (`Q-18-18`) after an
+  edit, while it renders the page in the browser, even when the extension is
+  installed.
 - **Live preview crashes when a multi-engine document fails.** If a document with
   `engine: [knitr, ojs]` has an error in either engine, q2's preview UI goes blank
-  ("Minified React error #31"). Single-engine failures are handled fine.
+  ("Minified React error #31"). Single-engine failures are handled fine. (Seen
+  with q2 `0.36.0-nightly.20261024`; not rechecked since.)
 - **`q2 preview --static` hides render errors.** The page falls back to its
   unexecuted form (all output, including R's, missing), and the error only
-  appears in the terminal.
-- **Without the extension installed**, a q2 that lets an engine claim `ojs`
-  renders `{ojs}` cells as code and warns (`Q-18-18`). Older q2 versions leave
-  them alone.
+  appears in the terminal. (Seen with q2 `0.36.0-nightly.20261024`; not
+  rechecked since.)
+- **Without the extension installed**, q2 renders `{ojs}` cells as code and
+  warns (`Q-18-18`).
 
-**Limits of this proof of concept:**
+**Limits:**
 
 - HTML output only; other formats show the code.
 - No inline `` ${…} `` expressions in prose, and no `panel`, `layout` or figure
@@ -223,8 +251,9 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 - `require` only loads UMD/AMD packages (as in Quarto 1).
 - No Shiny (`server: shiny`) support.
 - TypeScript in cells isn't type-checked (Notebook Kit strips types).
-- Live preview always compiles cells in the browser; it never showed the
-  engine's compiled form of a cell in testing.
+- The preview component is about 137 KB, most of it the Observable 1.0 parser
+  that splits version 1 blocks. It loads only in live preview, never on
+  rendered pages.
 
 **Resolved along the way:** the preview component overrides q2's `CodeBlock`,
 which originally risked breaking mermaid diagrams; it hands non-OJS blocks back
@@ -239,27 +268,30 @@ npm run build   # engine (q2's bundler), page runtime and preview component (esb
 npm test        # unit tests (node --test); the runtime tests use jsdom
 ```
 
-`npm run build` needs `q2` on `PATH`, at `.tools/q2/q2`, or named in `Q2`. It
-also installs the built extension into `examples/` and `test/e2e/` for
-rendering. `OJS_DEBUG_BUILD=1 npm run build` keeps the bundles readable.
+Building and testing need Node.js 24. `npm run build` needs `q2` on `PATH`, at
+`.tools/q2/q2`, or named in `Q2`. It also installs the built extension into
+`examples/` and `test/e2e/` for rendering. `OJS_DEBUG_BUILD=1 npm run build`
+keeps the bundles readable.
 
 Layout:
 
 | Path | What |
 |---|---|
-| `_extensions/ojs/src/ojs-engine.ts` | The engine: claims, compiling, errors, the runtime dependency |
-| `_extensions/ojs/src/engine/` | Finding cells, the cell markup, error locations |
-| `_extensions/ojs/src/shared/` | Cell options, cell keys and compiling, used by both the engine and the browser |
+| `_extensions/ojs/src/ojs-engine.ts` | The engine: claims, the execution record, errors, the runtime dependency |
+| `_extensions/ojs/src/engine/` | Finding and compiling cells, error locations, building the record |
+| `_extensions/ojs/src/shared/` | Cell options, cell keys, splitting and compiling, used by both the engine and the browser |
 | `_extensions/ojs/src/runtime/` | The page runtime: one reconciler per page, built-ins, `ojs_define` |
 | `_extensions/ojs/src/preview/` | The live-preview component and its host registry |
 | `scripts/build.mjs` | Builds and installs everything |
 | `examples/` | Example documents |
-| `test/unit/`, `test/e2e/` | Unit tests; documents that should fail to render |
+| `test/unit/`, `test/e2e/` | Unit tests; documents to render by hand (see `docs/verification.md`) |
 | `docs/verification.md` | What was checked end to end, and what was seen |
-| `openspec/changes/ojs-engine-extension-poc/` | Proposal, design (with every spike's findings), specs and tasks |
+| `openspec/changes/ojs-engine-extension-poc/` | The proof of concept's proposal, design (with every spike's findings), specs and tasks |
 
 ## Credits
 
 Built on [Observable Notebook Kit](https://github.com/observablehq/notebook-kit)
 and the [Observable runtime](https://github.com/observablehq/runtime), with
-[d3-require](https://github.com/d3/d3-require) for Quarto 1's `require`.
+[d3-require](https://github.com/d3/d3-require) for Quarto 1's `require`, and
+[`@observablehq/parser`](https://github.com/observablehq/parser) 4.5.0 for
+splitting version 1 blocks as Quarto 1 does.

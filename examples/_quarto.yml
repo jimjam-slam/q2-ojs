@@ -1,2 +1,9 @@
 project:
   type: default
+quarto-required: "^2"
+
+# Re-run the engine whenever a document is saved, so live preview shows
+# edited OJS cells from the engine's output (split, with each version 1
+# expression's output after it).
+preview:
+  engine: auto

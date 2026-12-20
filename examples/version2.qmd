@@ -45,3 +45,22 @@ display(
 import {median} from "npm:d3-array";
 display(`Median: ${median(temperatures)}°`);
 ```
+
+## Hidden cells
+
+`//| output: false` hides a cell's values and `//| include: false` hides the
+whole cell, but both still run, so other cells can use what they define:
+
+```{ojs}
+//| output: false
+const hottest = Math.max(...temperatures);
+```
+
+```{ojs}
+//| include: false
+const coldest = Math.min(...temperatures);
+```
+
+```{ojs}
+display(`Range: ${coldest}° to ${hottest}°`);
+```

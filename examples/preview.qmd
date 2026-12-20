@@ -5,7 +5,8 @@ render-components:
 ---
 
 Open this page with `q2 preview` and edit it: cells update as you type, and
-moving the slider survives edits elsewhere on the page.
+moving the slider survives edits elsewhere on the page. This project sets
+`preview: engine: auto` in `_quarto.yml`, so saving re-runs the engine too.
 
 A mermaid diagram, which should still draw:
 

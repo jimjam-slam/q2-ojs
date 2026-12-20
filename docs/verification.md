@@ -1,12 +1,18 @@
 # End-to-end verification
 
 What was checked by hand, how, and what was observed. Unit tests (`npm test`,
-106 passing, 1 skipped) cover the logic; these notes cover real renders and
+143 passing, 1 skipped) cover the logic; these notes cover real renders and
 real browsers.
+
+Most sections were first checked with q2 `0.36.0-nightly.20261024`, when the
+engine rewrote the document's markdown. The engine now returns an execution
+record instead (see the last section). The renders and error messages were
+rechecked with `2.0.55-nightly.20261220`; the in-browser observations for the
+examples, the live-preview table and the preview error cases were not.
 
 ## Setup
 
-- q2 nightly `0.36.0-nightly.20261024` (built from `ab976ef21`) and Node 24.22.1, in `.tools/`.
+- q2 nightly `2.0.55-nightly.20261220` (earlier, `0.36.0-nightly.20261024`, built from `ab976ef21`) and Node 24.22.1 in `.tools/`.
 - Notebook Kit 2.8.0, d3-require 1.3.0, esbuild 0.28.2, jsdom 26.1.0 (pinned in `package.json`).
 - R 4.5.2 with knitr 1.51 and rmarkdown 2.31. Jupyter isn't installed, so nothing here exercises Python or Julia.
 - Environment for every command below:
@@ -79,7 +85,7 @@ q2 render examples/knitr-ojs-define.qmd
 | Remove it | Both badges cleared |
 | Re-execute | Banner cleared, slider kept its value |
 
-`examples/knitr-ojs-define.qmd` in live preview: "First row: 21 mpg, 6 cylinders". The `ojs_define` payload reaches the preview through the capture's header includes. The preview never showed the engine's form of a cell (`.ojs-source` with `data-ojs-key`), even after Re-execute: every host registered in the raw form.
+`examples/knitr-ojs-define.qmd` in live preview: "First row: 21 mpg, 6 cylinders". The `ojs_define` payload reaches the preview through the capture's header includes. With the markdown route, the preview never showed the engine's form of a cell, even after Re-execute: every host registered in the raw form. With execution records it does (see below).
 
 ## Errors that reach the engine during preview (task 6.3b)
 
@@ -93,3 +99,23 @@ q2 render examples/knitr-ojs-define.qmd
 | `q2 preview --static`, the same page with an OJS syntax error, on open | The render failed with "…/knitr-ojs-define.qmd:22:40: ojs cell: Unexpected token" **in the terminal only**; the browser showed the unexecuted page (all cells as source, R's output lost) with no error indication |
 
 So the crash appears only when a multi-engine document's capture fails, whichever engine fails; each engine failing alone is handled. Without Jupyter, `[knitr, jupyter]` wasn't tried, so "any multi-engine document" is a likely but untested generalization. The rule that compile errors fail the render stays: the problems are in q2's handling of a failed multi-engine capture and its static-mode fallback, and softening our engine via `isInteractiveSession` would only hide them.
+
+## Execution records (q2 `2.0.55-nightly.20261220`)
+
+q2 presents the engine's record on every route checked: `q2 render`, `q2 preview`, `q2 preview --static` (10 `.ojs-cell` outputs inside q2's `cell-output-display`, no engine markup of its own) and Quarto Hub (`q2 preview --ui editor`).
+
+| Check | Observed |
+|---|---|
+| A version 1 block with three expressions, rendered | Three outputs, each after its own expression: the slider, `doubled = 6`, `7` |
+| `//| echo: false` and `//| output: false` cells, rendered | The `echo: false` cell showed `hidden = 30` with no source; the `output: false` cell showed nothing, and a cell using its value showed "quiet=300", then 500 after moving the slider |
+| `examples/version2.qmd`, "Hidden cells": an `output: false` cell and an `include: false` cell, used by a third | The `output: false` cell showed its source only; the `include: false` cell showed nothing at all; the third showed "Range: 12° to 23°" |
+| `execute: output: false` in front matter, one cell with `//| output: true` | The first cell's code rode on the second cell's outputs; only the second cell showed |
+| Live preview, current cells | Every cell ran from the engine's output; the slider updated dependent cells. q2 doesn't make these cells editable in place |
+| Quarto Hub, edit mode, a slider in a cell added since the last run | Dragging it updated its dependent cell without opening q2's editor; clicking the cell's source opened it |
+| Live preview, `manual`, edit a version 1 cell `hidden = x * 10` → `x * 11` | Stayed a raw fence, compiled as version 1: `hidden = 33` (before: a version 2 `SyntaxError`) |
+| Live preview, `manual`, edit a three-expression version 1 block into four | Split into four cells in the browser (slider, `doubled = 14`, `12`, `squared = 49`); the slider kept its value, 7 |
+| Live preview, `preview.engine: auto`, save an edit | The engine re-ran about 3.7 s after the save; the block came back from the record, split; the slider kept its value |
+| Quarto Hub, `--ui editor --allow-edit`, `auto`, type an edit | The engine re-ran about 1.3 s after typing paused |
+| Quarto Hub, `--ui editor` without `--allow-edit` | No re-run: edits stay in the browser, so edited cells stay raw |
+| `render-components:` in `_quarto.yml` instead of front matter | Ignored by live preview: the page showed the engine's static outputs, inert |
+| `ojs_define` without `engine: [knitr, ojs]` | Still fails: `could not find function "ojs_define"` |

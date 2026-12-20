@@ -1,5 +1,13 @@
 # Draft: reply to quarto-dev discussion #14877
 
+> [!NOTE]
+> Kept for reference: this is the reply as drafted for the proof of concept.
+> The extension has changed since. It has one cell language, `{ojs}`, with
+> `ojs: version:` choosing the syntax instead of `{ojs1}` and `{ojs2}`; it
+> returns execution records instead of rewriting the markdown; and live
+> preview runs cells from the engine's output. See the README for how it works
+> now.
+
 <!-- Paste from the line below. Links assume the repository is public at
      github.com/jimjam-slam/q2-ojs on `main`; check them after pushing. -->
 
