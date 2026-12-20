@@ -27,7 +27,7 @@ q2 render test/e2e/syntax-errors.qmd
 ```
 Error: Execution failed in ojs: 2 problems in OJS cells:
   …/test/e2e/syntax-errors.qmd:10:7: ojs cell: Unexpected token
-  …/test/e2e/syntax-errors.qmd:14:8: ojs cell: Unexpected token
+  …/test/e2e/syntax-errors.qmd:15:7: ojs cell: Unexpected token
 ```
 Both locations match the source (the first counts its `//| echo: false` line). An earlier build reported columns one too high, which is how q2's off-by-one source map inside code blocks was found (design S12).
 

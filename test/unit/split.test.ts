@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { splitCells } from "../../_extensions/ojs/src/shared/split.ts";
-import { analyzeDocument, formatProblems, type Locate } from "../../_extensions/ojs/src/engine/transform.ts";
+import { analyzeDocument, formatProblems, type Locate } from "../../_extensions/ojs/src/engine/analyze.ts";
 import { buildNotebook, type WireUnit } from "../../_extensions/ojs/src/engine/record.ts";
 
 const locate: Locate = (offset) => ({ file: "doc.qmd", line: 1, column: offset });
@@ -29,26 +29,20 @@ test("a body the parser rejects comes back whole, so compiling reports it", () =
 
 const MULTI = "```{ojs}\nx = 1\ny = x + 1\n```\n";
 
-test("without split, a multi-cell block is one piece and fails to compile, as before", () => {
+test("each expression of a version 1 block compiles on its own and gets its own key", () => {
   const a = analyzeDocument(MULTI, locate, { version: 1 });
-  assert.equal(a.pieces[0].length, 1);
-  assert.ok(a.problems.length > 0);
-});
-
-test("with split, each expression compiles on its own and gets its own key", () => {
-  const a = analyzeDocument(MULTI, locate, { split: true, version: 1 });
   assert.equal(a.problems.length, 0);
   assert.equal(a.pieces[0].length, 2);
   assert.notEqual(a.pieces[0][0].key, a.pieces[0][1].key);
 });
 
 test("version 2 never splits: its mode is one cell per block", () => {
-  const a = analyzeDocument("```{ojs}\nconst x = 1;\nconst y = 2;\n```\n", locate, { split: true });
+  const a = analyzeDocument("```{ojs}\nconst x = 1;\nconst y = 2;\n```\n", locate);
   assert.equal(a.pieces[0].length, 1);
 });
 
 test("a name defined in two expressions of one block is reported once, with both lines", () => {
-  const a = analyzeDocument("```{ojs}\nx = 1\nx = 2\n```\n", locate, { split: true, version: 1 });
+  const a = analyzeDocument("```{ojs}\nx = 1\nx = 2\n```\n", locate, { version: 1 });
   assert.equal(a.problems.length, 1);
   assert.match(formatProblems(a.problems), /`x` is defined in more than one cell/);
   assert.equal(a.problems[0].locations.length, 2);
@@ -56,7 +50,7 @@ test("a name defined in two expressions of one block is reported once, with both
 
 test("the notebook carries one output per expression, anchored after its own lines", () => {
   const doc = "```{ojs}\n//| echo: true\na = 1\n\nb = 2\na + b\n```\n";
-  const a = analyzeDocument(doc, locate, { split: true, version: 1 });
+  const a = analyzeDocument(doc, locate, { version: 1 });
   const nb = buildNotebook(a, [unit(1)], "doc.qmd");
   const cell = nb.cells[0];
   assert.equal(cell.outputs.length, 3);

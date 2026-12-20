@@ -20635,10 +20635,11 @@ function ownedCells                                (cells              , units  
 }
 
 /**
- * The engine's document transform: compile every OJS cell, replace it with
- * the cell markup (design D3), and collect problems (compile errors and
- * duplicate definitions) with source locations. Pure apart from the `locate`
- * callback, so it's unit-testable without q2.
+ * The engine's analysis of a document: find the OJS cells core assigned to
+ * it, split version 1 blocks into one cell per expression, compile every
+ * cell, and collect problems (compile errors and duplicate definitions) with
+ * source locations. `record.ts` turns the result into the execution record.
+ * Pure apart from the `locate` callback, so it's unit-testable without q2.
  */
 
 
@@ -20656,25 +20657,19 @@ function ownedCells                                (cells              , units  
                               
  
 
-                                  
-                   
-                    
-                      
- 
-
-/** One cell: a block holds one, or, when splitting, one per top-level expression. */
+/** One cell: a version 2 block is one, a version 1 block one per top-level expression. */
                                               
               
                                            
  
 
-/** Everything both output paths need: the scanned cells, their pieces, and the problems. */
+/** The scanned cells, their pieces, and the problems: everything the record needs. */
                            
                        
                                                                                          
                            
                        
-                                                                               
+                                        
                             
                       
  
@@ -20682,8 +20677,6 @@ function ownedCells                                (cells              , units  
                                  
                                                                                             
                               
-                                                                                         
-                  
                                                                                         
                   
  
@@ -20693,10 +20686,9 @@ function analyzeDocument(markdown        , locate        , options              
   const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
   const languages = cells.map((cell) => resolveLanguage(cell.language, options.version ?? 2));
   const parsed = cells.map((cell) => parseCell$1(cell.source));
-  // Only 1.0 syntax is a module of many cells; Notebook Kit's `js` mode is one cell per block.
-  const raw = parsed.map((p, i) =>
-    options.split && languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
-  );
+  // As in Quarto 1, a 1.0 block is a module of many cells, one per top-level expression;
+  // Notebook Kit's `js` mode is one cell per block.
+  const raw = parsed.map((p, i) => (languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)]));
   // Keys are computed over every piece in document order, so each is unique.
   const keys = cellKeys(raw.flatMap((ps, i) => ps.map((piece) => ({ body: piece.source, options: parsed[i].options }))));
   let next = 0;
@@ -20725,20 +20717,6 @@ function analyzeDocument(markdown        , locate        , options              
 
 function wholeBody(body        )        {
   return { source: body, startLine: 0, endLine: body.split("\n").length - 1 };
-}
-
-function transformDocument(markdown        , locate        , version        )                  {
-  const { cells, languages, parsed, pieces, problems } = analyzeDocument(markdown, locate, { version });
-
-  // Replace from the end so earlier offsets stay valid.
-  let out = markdown;
-  for (let i = cells.length - 1; i >= 0; i--) {
-    const { key, compiled } = pieces[i][0];
-    const markup = cellMarkup(cells[i], languages[i], parsed[i], key, compiled.ok ? compiled.definition : undefined);
-    const trailing = markdown.slice(cells[i].start, cells[i].end).endsWith("\n") ? "\n" : "";
-    out = out.slice(0, cells[i].start) + markup + trailing + out.slice(cells[i].end);
-  }
-  return { markdown: out, cellCount: cells.length, problems };
 }
 
 /** One render error listing every problem, with `file:line:column` locations. */
@@ -20806,64 +20784,14 @@ function pieceLocation(cell             , parsed            , piece       , loca
   return fence.line === undefined ? fence : { file: fence.file, line: fence.line + 1 + parsed.bodyLineOffset + piece.startLine };
 }
 
-// ── markup ────────────────────────────────────────────────────────────────
-
-function cellMarkup(cell             , language             , parsed            , key        , definition                            )         {
-  const mode = MODES[language];
-  const echo = booleanOption(parsed.options, "echo", true);
-  const output = booleanOption(parsed.options, "output", true);
-  const attrs =
-    `data-ojs-key="${escapeAttribute(key)}" data-ojs-mode="${mode}" ` +
-    `data-ojs-echo="${echo}" data-ojs-output="${output}"`;
-  const def = definition ? jsonForScript(definition) : "null";
-  const raw = `<div class="ojs-output"></div>\n<script type="application/json" class="ojs-def">${def}</script>`;
-  const sourceFence = fenceFor(parsed.body);
-  const rawFence = fenceFor(raw);
-  const lines = [
-    `::: {.ojs-cell ${attrs}}`,
-    `${sourceFence}{.js .ojs-source ${attrs}}`,
-    ...(parsed.body === "" ? [] : parsed.body.split("\n")),
-    sourceFence,
-    `${rawFence}{=html}`,
-    ...raw.split("\n"),
-    rawFence,
-    ":::",
-  ];
-  return lines.map((line) => (line === "" ? line : cell.indent + line)).join("\n");
-}
-
-/** A backtick fence longer than any backtick run in `text`. */
-function fenceFor(text        )         {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  return "`".repeat(Math.max(3, longest + 1));
-}
-
-function escapeAttribute(value        )         {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
-/** JSON that's safe inside a <script> element. */
-function jsonForScript(value         )         {
-  // U+2028 and U+2029 end lines in older JavaScript parsers; escape them too.
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(LINE_SEPARATOR, "\\u2028")
-    .replace(PARAGRAPH_SEPARATOR, "\\u2029");
-}
-
-const LINE_SEPARATOR = new RegExp(String.fromCharCode(0x2028), "g");
-const PARAGRAPH_SEPARATOR = new RegExp(String.fromCharCode(0x2029), "g");
-
 /**
- * The execution-record path (q2 EXR/OPR): instead of rewriting the markdown,
- * the engine returns a notebook with one code cell per OJS cell, and q2's
- * presenter builds the page (source box, output slot, `echo` and `output`
- * handling) from it.
+ * The execution record (q2 EXR/OPR): the engine returns a notebook with one
+ * code cell per OJS cell, and q2's presenter builds the page (source box,
+ * output slot, `echo` and `output` handling) from it.
  *
- * The cell's output is one `text/html` display: a `.ojs-cell` wrapper holding
- * the `.ojs-output` host and the compiled definition (`script.ojs-def`), the
- * same markup the page runtime already reconciles (design D3). Core owns the
- * source box, so the wrapper no longer carries `.ojs-source`.
+ * Each output is one `text/html` display: a `.ojs-cell` wrapper holding the
+ * `.ojs-output` host and the compiled definition (`script.ojs-def`), which the
+ * page runtime reconciles (design D3).
  */
 
 
@@ -20888,7 +20816,7 @@ function outputHtml(analysis          , i        , piece               , hidden 
   const { languages, parsed } = analysis;
   const mode = MODES[languages[i]];
   const attrs =
-    `data-ojs-key="${escapeAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
+    `data-ojs-key="${htmlAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
     `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +
     `data-ojs-output="${!hidden && booleanOption(parsed[i].options, "output", true)}"`;
   const def = piece.compiled.ok ? jsonForScript(piece.compiled.definition) : "null";
@@ -20897,6 +20825,23 @@ function outputHtml(analysis          , i        , piece               , hidden 
     `<script type="application/json" class="ojs-def">${def}</script></div>`
   );
 }
+
+/** Text safe inside a double-quoted HTML attribute (a key can carry a cell's label). */
+function htmlAttribute(value        )         {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** JSON that's safe inside a <script> element. */
+function jsonForScript(value         )         {
+  // U+2028 and U+2029 end lines in older JavaScript parsers; escape them too.
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(LINE_SEPARATOR, "\\u2028")
+    .replace(PARAGRAPH_SEPARATOR, "\\u2029");
+}
+
+const LINE_SEPARATOR = new RegExp(String.fromCharCode(0x2028), "g");
+const PARAGRAPH_SEPARATOR = new RegExp(String.fromCharCode(0x2029), "g");
 
 /** The document's `execute:` options, which a cell's own options override. */
                                                    
@@ -21034,10 +20979,11 @@ function bareVersion(options        )             {
 /**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
- * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles them with Notebook Kit at
- * render time, replaces each with the cell markup (design D3), and ships the
- * page runtime as an html dependency (D6). Compile errors and names defined
- * in more than one cell fail the render (D5).
+ * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles
+ * them with Notebook Kit at render time, returns them to q2 as an execution
+ * record that q2 presents (`engine/record.ts`), and ships the page runtime as
+ * an html dependency (D6). Compile errors and names defined in more than one
+ * cell fail the render (D5).
  */
 
 
@@ -21084,30 +21030,27 @@ function locatorFor(markdown              , fallbackFile        )         {
   };
 }
 
-/** The engine's execute step, separated from the q2 plumbing for testing. */
-function executeOjs(markdown              , source        , options         = {})                {
-  if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
-  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source), bareVersion(options));
-  if (problems.length > 0) throw new Error(formatProblems(problems));
-  const result                = { markdown: out, supporting: [], filters: [] };
-  if (cellCount > 0) {
-    // A q2-only field, not in Quarto 1's ExecuteResult type.
-    (result                                                   ).htmlDependencies = [runtimeDependency()];
-  }
-  return result;
-}
-
 /**
- * The record route: return the notebook and acknowledge core's offer, with no
- * markdown of our own. Core's presenter builds the page from the record.
+ * The engine's execute step, separated from the q2 plumbing for testing. The
+ * engine returns the notebook and acknowledges core's offer to present it,
+ * with no markdown of its own; core's presenter builds the page from the record.
  */
-function executeOjsRecord(markdown              , source        , options        )                {
+function executeOjs(markdown              , source        , options         = {})                {
+  const result = { markdown: markdown.value, supporting: [], filters: [] }                                           ;
+  if (!coreWillPresent(options)) {
+    // Every q2 that lets an extension claim `{ojs}` offers a record, so this is a q2 we can't
+    // work with, not a fallback to support.
+    if (scanCells(markdown.value).length === 0) return result;
+    throw new Error(
+      "ojs: this version of q2 didn't offer to present an execution record, which the OJS " +
+        "extension needs. Update q2 to a release that lets extensions claim {ojs} cells.",
+    );
+  }
   const units = (options                         ).units;
-  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units, version: bareVersion(options) });
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { owned: units, version: bareVersion(options) });
   if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
-  const result = { markdown: markdown.value, supporting: [], filters: [] }                   
-                           ;
   if (analysis.cells.length > 0) {
+    // `htmlDependencies` is a q2-only field, not in Quarto 1's ExecuteResult type.
     result.htmlDependencies = [runtimeDependency()];
     result.notebook = buildNotebook(analysis, units, source, executeScope(options));
     result.recordInfo = recordInfo();

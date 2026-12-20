@@ -1,10 +1,11 @@
 /**
  * ojs-engine: q2 engine extension for Observable JavaScript.
  *
- * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles them with Notebook Kit at
- * render time, replaces each with the cell markup (design D3), and ships the
- * page runtime as an html dependency (D6). Compile errors and names defined
- * in more than one cell fail the render (D5).
+ * Claims `{ojs}` cells (the `ojs: version:` setting picks the syntax), compiles
+ * them with Notebook Kit at render time, returns them to q2 as an execution
+ * record that q2 presents (`engine/record.ts`), and ships the page runtime as
+ * an html dependency (D6). Compile errors and names defined in more than one
+ * cell fail the render (D5).
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -25,7 +26,8 @@ import type {
   LanguageClaim,
 } from "@quarto/types";
 
-import { analyzeDocument, formatProblems, transformDocument, type Locate } from "./engine/transform.ts";
+import { analyzeDocument, formatProblems, type Locate } from "./engine/analyze.ts";
+import { scanCells } from "./engine/scan.ts";
 import { buildNotebook, coreWillPresent, executeScope, recordInfo, type WireUnit } from "./engine/record.ts";
 import { bareVersion } from "./engine/version.ts";
 
@@ -72,30 +74,27 @@ export function locatorFor(markdown: MappedString, fallbackFile: string): Locate
   };
 }
 
-/** The engine's execute step, separated from the q2 plumbing for testing. */
-export function executeOjs(markdown: MappedString, source: string, options: object = {}): ExecuteResult {
-  if (coreWillPresent(options)) return executeOjsRecord(markdown, source, options);
-  const { markdown: out, cellCount, problems } = transformDocument(markdown.value, locatorFor(markdown, source), bareVersion(options));
-  if (problems.length > 0) throw new Error(formatProblems(problems));
-  const result: ExecuteResult = { markdown: out, supporting: [], filters: [] };
-  if (cellCount > 0) {
-    // A q2-only field, not in Quarto 1's ExecuteResult type.
-    (result as ExecuteResult & { htmlDependencies: unknown[] }).htmlDependencies = [runtimeDependency()];
-  }
-  return result;
-}
-
 /**
- * The record route: return the notebook and acknowledge core's offer, with no
- * markdown of our own. Core's presenter builds the page from the record.
+ * The engine's execute step, separated from the q2 plumbing for testing. The
+ * engine returns the notebook and acknowledges core's offer to present it,
+ * with no markdown of its own; core's presenter builds the page from the record.
  */
-function executeOjsRecord(markdown: MappedString, source: string, options: object): ExecuteResult {
+export function executeOjs(markdown: MappedString, source: string, options: object = {}): ExecuteResult {
+  const result = { markdown: markdown.value, supporting: [], filters: [] } as ExecuteResult & Record<string, unknown>;
+  if (!coreWillPresent(options)) {
+    // Every q2 that lets an extension claim `{ojs}` offers a record, so this is a q2 we can't
+    // work with, not a fallback to support.
+    if (scanCells(markdown.value).length === 0) return result;
+    throw new Error(
+      "ojs: this version of q2 didn't offer to present an execution record, which the OJS " +
+        "extension needs. Update q2 to a release that lets extensions claim {ojs} cells.",
+    );
+  }
   const units = (options as { units: WireUnit[] }).units;
-  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { split: true, owned: units, version: bareVersion(options) });
+  const analysis = analyzeDocument(markdown.value, locatorFor(markdown, source), { owned: units, version: bareVersion(options) });
   if (analysis.problems.length > 0) throw new Error(formatProblems(analysis.problems));
-  const result = { markdown: markdown.value, supporting: [], filters: [] } as ExecuteResult &
-    Record<string, unknown>;
   if (analysis.cells.length > 0) {
+    // `htmlDependencies` is a q2-only field, not in Quarto 1's ExecuteResult type.
     result.htmlDependencies = [runtimeDependency()];
     result.notebook = buildNotebook(analysis, units, source, executeScope(options));
     result.recordInfo = recordInfo();

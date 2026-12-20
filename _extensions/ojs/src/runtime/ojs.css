@@ -28,21 +28,12 @@
   }
 }
 
-/* `//| echo: false` hides the source; the cell still runs. q2 wraps code
-   blocks (for example in `.code-copy-outer-scaffold`), so hide whichever
-   child holds the source, never the output. */
-.ojs-cell[data-ojs-echo="false"] > .ojs-source,
-.ojs-cell[data-ojs-echo="false"] > :not(.ojs-output):has(.ojs-source) {
-  display: none;
-}
-
 /* The compiled payload is data, never shown. */
 .ojs-cell > script.ojs-def {
   display: none;
 }
 
-/* In the live preview, the engine's static output placeholder stays empty
-   (the preview hosts the cell itself), so take it out of the layout. */
+/* Until the runtime fills it, a cell's output takes no space. */
 .ojs-cell .ojs-output:empty {
   display: none;
 }

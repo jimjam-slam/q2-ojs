@@ -1,6 +1,7 @@
+import { window } from "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyzeDocument, type Locate } from "../../_extensions/ojs/src/engine/transform.ts";
+import { analyzeDocument, type Locate } from "../../_extensions/ojs/src/engine/analyze.ts";
 import { buildNotebook, coreWillPresent, ownedCellUnits, recordInfo, type WireUnit } from "../../_extensions/ojs/src/engine/record.ts";
 import { executeOjs } from "../../_extensions/ojs/src/ojs-engine.ts";
 
@@ -21,7 +22,7 @@ test("ownedCellUnits keeps owned cells only", () => {
 });
 
 test("the notebook has one code cell per OJS cell, positioned by core's lines", () => {
-  const nb = buildNotebook(analyzeDocument(DOC, locate, { split: true }), units, "doc.qmd");
+  const nb = buildNotebook(analyzeDocument(DOC, locate), units, "doc.qmd");
   assert.equal(nb.cells.length, 2);
   assert.deepEqual(nb.cells.map((c) => c.metadata.quarto.line), [3, 7]);
   assert.deepEqual(nb.cells.map((c) => c.metadata.quarto.language), ["ojs", "ojs"]);
@@ -31,14 +32,14 @@ test("the notebook has one code cell per OJS cell, positioned by core's lines", 
 });
 
 test("each output is the page markup, carrying key, mode and options", () => {
-  const nb = buildNotebook(analyzeDocument(DOC, locate, { split: true }), units, "doc.qmd");
+  const nb = buildNotebook(analyzeDocument(DOC, locate), units, "doc.qmd");
   const html = nb.cells[1].outputs[0].data["text/html"].join("");
   assert.match(html, /^<div class="ojs-cell" data-ojs-key="[^"]+" data-ojs-mode="js" data-ojs-echo="false" data-ojs-output="true">/);
   assert.match(html, /<div class="ojs-output"><\/div><script type="application\/json" class="ojs-def">/);
 });
 
 test("a scanner disagreement is an error, not a misaligned record", () => {
-  assert.throws(() => buildNotebook(analyzeDocument(DOC, locate, { split: true }), [unit(3, "ojs"), unit(7, "ojs"), unit(11, "ojs")], "doc.qmd"), /scanners disagree/);
+  assert.throws(() => buildNotebook(analyzeDocument(DOC, locate), [unit(3, "ojs"), unit(7, "ojs"), unit(11, "ojs")], "doc.qmd"), /scanners disagree/);
 });
 
 test("recordInfo acknowledges core's offer", () => {
@@ -56,11 +57,55 @@ test("with the offer, execute returns the notebook and the source markdown", () 
   assert.equal(result.htmlDependencies.length, 1);
 });
 
-test("without the offer, execute rewrites the markdown as before", () => {
+test("without the offer, a document with OJS cells fails clearly", () => {
   const ms = { value: DOC, map: () => undefined } as never;
+  assert.throws(() => executeOjs(ms, "doc.qmd", {}), /didn't offer to present an execution record/);
+});
+
+test("without the offer, a document without OJS cells passes through", () => {
+  const ms = { value: "# Title\n", map: () => undefined } as never;
   const result = executeOjs(ms, "doc.qmd", {}) as Record<string, any>;
-  assert.match(result.markdown, /::: \{\.ojs-cell /);
+  assert.equal(result.markdown, "# Title\n");
   assert.equal(result.notebook, undefined);
+  assert.equal(result.htmlDependencies, undefined);
+});
+
+// ── the output markup ─────────────────────────────────────────────────────
+
+/** The one output of a one-cell document. */
+function onlyOutput(body: string): string {
+  const doc = "```{ojs}\n" + body + "\n```\n";
+  return buildNotebook(analyzeDocument(doc, locate), [unit(1, "ojs")], "doc.qmd").cells[0].outputs[0].data["text/html"].join("");
+}
+const payload = (html: string) => /<script type="application\/json" class="ojs-def">(.*)<\/script><\/div>$/s.exec(html)![1];
+
+test("the payload is the compiled definition as JSON", () => {
+  const def = JSON.parse(payload(onlyOutput("const y = x * 2;\ndisplay(y);")));
+  assert.equal(def.mode, "js");
+  assert.deepEqual(def.outputs, ["y"]);
+  assert.deepEqual([...def.inputs].sort(), ["display", "x"]);
+  assert.match(def.body, /display\(y\)/);
+});
+
+test("the payload can't close its <script> element early", () => {
+  const script = payload(onlyOutput("display(html`</script><b>hi</b>`);"));
+  assert.ok(!script.includes("</script"));
+  assert.match(JSON.parse(script).body, /<\/script><b>hi<\/b>/);
+});
+
+test("line and paragraph separators are escaped in the payload", () => {
+  const ls = String.fromCharCode(0x2028);
+  const ps = String.fromCharCode(0x2029);
+  const script = payload(onlyOutput(`const s = "a${ls}b${ps}c";`));
+  assert.ok(!script.includes(ls) && !script.includes(ps));
+  assert.ok(JSON.parse(script).body.includes(`a${ls}b${ps}c`));
+});
+
+test("a label is escaped as HTML in the key attribute", () => {
+  const html = onlyOutput('//| label: say "hi" & <wave>\ndisplay(1);');
+  assert.match(html, /data-ojs-key="label:say &quot;hi&quot; &amp; &lt;wave&gt;:0"/);
+  const key = new window.DOMParser().parseFromString(html, "text/html").querySelector<HTMLElement>(".ojs-cell")!.dataset.ojsKey;
+  assert.equal(key, 'label:say "hi" & <wave>:0');
 });
 
 test("a cell core assigned is still checked against what the engine found", () => {

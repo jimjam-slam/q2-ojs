@@ -6,7 +6,7 @@
  * host registers its element here, and once per microtask the registry:
  *
  *   1. sorts hosts into document order and computes keys exactly as the
- *      engine does (or takes the engine's key from a capture-current block);
+ *      engine does (or takes the engine's key from a record output);
  *   2. compiles each cell (cached by source);
  *   3. marks every cell defining a name that another cell also defines, so
  *      neither copy is defined (spec "Duplicate definitions while editing");
@@ -27,18 +27,18 @@ import type { CellSpec } from "../runtime/reconciler.ts";
 export interface HostInput {
   language: OjsLanguage;
   /**
-   * The cell source. For a raw `{ojs}` block, the whole content
-   * including `//|` options; for an engine block, the body the engine kept.
+   * The cell source: for a raw `{ojs}` block, the whole content including
+   * `//|` options. Unused when `definition` is given.
    */
   source: string;
-  /** The engine's key, for a block from a current capture (`.ojs-source`). */
+  /** The engine's key, for an output of the execution record. */
   key?: string;
-  /** For engine blocks, `data-ojs-output`; raw blocks read `//| output`. */
+  /** For record outputs, `data-ojs-output`; raw blocks read `//| output`. */
   output?: boolean;
   /**
-   * The engine's compiled cell, for an output block from an execution record
-   * (with `key`; `source` is then unused). `null` if the engine couldn't
-   * compile it. The registry uses it as is instead of compiling `source`.
+   * The engine's compiled cell, for an output of the execution record (with
+   * `key`). `null` if the engine couldn't compile it. The registry uses it as
+   * is instead of compiling `source`.
    */
   definition?: CellDefinition | null;
   /**

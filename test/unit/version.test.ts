@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bareVersion } from "../../_extensions/ojs/src/engine/version.ts";
-import { analyzeDocument, type Locate } from "../../_extensions/ojs/src/engine/transform.ts";
+import { analyzeDocument, type Locate } from "../../_extensions/ojs/src/engine/analyze.ts";
 import { resolveLanguage } from "../../_extensions/ojs/src/shared/compile.ts";
 import { executeOjs } from "../../_extensions/ojs/src/ojs-engine.ts";
 
@@ -35,12 +35,12 @@ test("resolveLanguage turns bare ojs into ojs1 or ojs2 and leaves the others alo
 const BARE = "```{ojs}\nx = 1\ny = x + 1\n```\n";
 
 test("a bare {ojs} block compiles as 2.0 by default, where two expressions are not allowed", () => {
-  const a = analyzeDocument(BARE, locate, { split: true });
+  const a = analyzeDocument(BARE, locate);
   assert.ok(a.problems.length > 0);
 });
 
 test("with version 1, a bare {ojs} block uses 1.0 syntax and splits per expression", () => {
-  const a = analyzeDocument(BARE, locate, { split: true, version: 1 });
+  const a = analyzeDocument(BARE, locate, { version: 1 });
   assert.equal(a.problems.length, 0);
   assert.equal(a.pieces[0].length, 2);
   assert.deepEqual(a.languages, ["ojs1"]);
