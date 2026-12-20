@@ -139,9 +139,24 @@ function OjsCell({ args, block }: { args: NodeArgs; block: OjsBlock }) {
     "div",
     { className: "ojs-preview-cell" },
     block.echo && Builtin ? React.createElement(Builtin as never, { ...args, node: echoNode }) : null,
-    React.createElement("div", { ref: hostRef, className: "ojs-preview-host" }),
+    React.createElement("div", { ref: hostRef, className: "ojs-preview-host", ...outputIsNotSource }),
   );
 }
+
+/**
+ * With editing on (`--allow-edit`, Quarto Hub), the preview opens a block's
+ * editor on pointer-up anywhere inside it, and its arrow, Enter and Space keys
+ * move between or open blocks. Its handlers are React ones on an ancestor, so
+ * stopping the synthetic events here keeps the cell's inputs usable; the cell's
+ * source still opens the editor. Pointer moves still reach it (for the hover
+ * state); the outline over output is hidden in CSS (`ojs.css`).
+ *
+ * q2 doesn't make cells presented from a record editable in place, so today
+ * this matters for raw `{ojs}` fences (cells edited since the last render);
+ * record outputs get the same guard in case that changes.
+ */
+const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
+const outputIsNotSource = { onPointerDown: stop, onPointerUp: stop, onKeyDown: stop };
 
 export const CodeBlock = (args: NodeArgs) => {
   const block = ojsBlock(args.node);
@@ -182,7 +197,7 @@ function recordOutput(node: RawBlockNode): HostInput | null {
 
 function OjsOutput({ input }: { input: HostInput }) {
   const hostRef = useHost(input);
-  return React.createElement("div", { ref: hostRef, className: "ojs-preview-host" });
+  return React.createElement("div", { ref: hostRef, className: "ojs-preview-host", ...outputIsNotSource });
 }
 
 export const RawBlock = (args: NodeArgs<RawBlockNode>) => {
