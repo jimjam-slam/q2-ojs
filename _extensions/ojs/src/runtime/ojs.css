@@ -47,6 +47,16 @@
   display: none;
 }
 
+/* In the live preview with editing on, a cell's output isn't part of its
+   source: don't outline the surrounding block (q2 sets an inline box-shadow)
+   or show the edit cursor while the pointer is over it. */
+[data-block-pool-id]:has(.ojs-preview-host:hover) {
+  box-shadow: none !important;
+}
+.ojs-preview-host {
+  cursor: auto;
+}
+
 /* A compile error: shown over the cell's last good output while editing. */
 .ojs-cell-badge {
   margin: 0.25rem 0;
