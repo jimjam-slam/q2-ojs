@@ -124,6 +124,37 @@ test("engine blocks take their output flag from the block", () => {
   assert.equal(sink.calls[0].spec?.output, false);
 });
 
+test("a record output registers the engine's definition as is, under its key", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  const definition = {
+    mode: "ojs" as const,
+    body: "(x) => x * 2",
+    inputs: ["x"],
+    outputs: [],
+    output: "doubled",
+    autodisplay: true,
+    autoview: false,
+    automutable: false,
+  };
+  // `source` is unused: nothing in it would compile.
+  registry.register(host(), { language: "ojs1", source: "", key: "abc:0", output: true, definition });
+  registry.flush();
+  assert.equal(sink.calls[0].key, "abc:0");
+  assert.deepEqual(sink.calls[0].spec?.definition, definition);
+});
+
+test("record outputs take part in duplicate checks", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  const definition = { mode: "js" as const, body: "() => 1", inputs: [], outputs: ["a"], autodisplay: false, autoview: false, automutable: false };
+  registry.register(host(), { language: "ojs2", source: "", key: "abc:0", definition });
+  registry.register(host(), { language: "ojs2", source: "const a = 2;" });
+  registry.flush();
+  assert.ok(sink.calls.every((c) => c.spec?.definition === null));
+  assert.match(sink.calls[0].spec?.error ?? "", /`a` is defined in more than one cell/);
+});
+
 test("a compile error goes to the reconciler as an error with its location", () => {
   const sink = recordingSink();
   const registry = new HostRegistry(sink);
