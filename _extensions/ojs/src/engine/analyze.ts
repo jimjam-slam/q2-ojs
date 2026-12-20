@@ -1,12 +1,13 @@
 /**
- * The engine's document transform: compile every OJS cell, replace it with
- * the cell markup (design D3), and collect problems (compile errors and
- * duplicate definitions) with source locations. Pure apart from the `locate`
- * callback, so it's unit-testable without q2.
+ * The engine's analysis of a document: find the OJS cells core assigned to
+ * it, split version 1 blocks into one cell per expression, compile every
+ * cell, and collect problems (compile errors and duplicate definitions) with
+ * source locations. `record.ts` turns the result into the execution record.
+ * Pure apart from the `locate` callback, so it's unit-testable without q2.
  */
 
-import { booleanOption, parseCell, type ParsedCell } from "../shared/cell.ts";
-import { compileCell, definedNames, MODES, resolveLanguage, type OjsLanguage, type CellDefinition, type CompileError } from "../shared/compile.ts";
+import { parseCell, type ParsedCell } from "../shared/cell.ts";
+import { compileCell, definedNames, resolveLanguage, type OjsLanguage, type CompileError } from "../shared/compile.ts";
 import { cellKeys } from "../shared/keys.ts";
 import { scanCells, type ScannedCell } from "./scan.ts";
 import { splitCells, type Piece } from "../shared/split.ts";
@@ -26,25 +27,19 @@ export interface Problem {
   locations: SourceLocation[];
 }
 
-export interface TransformResult {
-  markdown: string;
-  cellCount: number;
-  problems: Problem[];
-}
-
-/** One cell: a block holds one, or, when splitting, one per top-level expression. */
+/** One cell: a version 2 block is one, a version 1 block one per top-level expression. */
 export interface CompiledPiece extends Piece {
   key: string;
   compiled: ReturnType<typeof compileCell>;
 }
 
-/** Everything both output paths need: the scanned cells, their pieces, and the problems. */
+/** The scanned cells, their pieces, and the problems: everything the record needs. */
 export interface Analysis {
   cells: ScannedCell[];
   /** Per block: the language it compiled as, with a bare `ojs` resolved by `version`. */
   languages: OjsLanguage[];
   parsed: ParsedCell[];
-  /** Per block: its cells, in order. One each unless `split` was asked for. */
+  /** Per block: its cells, in order. */
   pieces: CompiledPiece[][];
   problems: Problem[];
 }
@@ -52,8 +47,6 @@ export interface Analysis {
 export interface AnalyzeOptions {
   /** Core's units. When given, only the cells core assigned to this engine are analyzed. */
   owned?: readonly WireUnit[];
-  /** Split version 1 blocks into one cell per top-level expression, as Quarto 1 does. */
-  split?: boolean;
   /** Which syntax a bare `{ojs}` cell uses (the `ojs: version:` setting). Default 2. */
   version?: 1 | 2;
 }
@@ -63,10 +56,9 @@ export function analyzeDocument(markdown: string, locate: Locate, options: Analy
   const cells = options.owned ? ownedCells(scanned, options.owned) : scanned;
   const languages = cells.map((cell) => resolveLanguage(cell.language, options.version ?? 2));
   const parsed = cells.map((cell) => parseCell(cell.source));
-  // Only 1.0 syntax is a module of many cells; Notebook Kit's `js` mode is one cell per block.
-  const raw = parsed.map((p, i) =>
-    options.split && languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)],
-  );
+  // As in Quarto 1, a 1.0 block is a module of many cells, one per top-level expression;
+  // Notebook Kit's `js` mode is one cell per block.
+  const raw = parsed.map((p, i) => (languages[i] === "ojs1" ? splitCells(p.body) : [wholeBody(p.body)]));
   // Keys are computed over every piece in document order, so each is unique.
   const keys = cellKeys(raw.flatMap((ps, i) => ps.map((piece) => ({ body: piece.source, options: parsed[i].options }))));
   let next = 0;
@@ -95,20 +87,6 @@ export function analyzeDocument(markdown: string, locate: Locate, options: Analy
 
 function wholeBody(body: string): Piece {
   return { source: body, startLine: 0, endLine: body.split("\n").length - 1 };
-}
-
-export function transformDocument(markdown: string, locate: Locate, version?: 1 | 2): TransformResult {
-  const { cells, languages, parsed, pieces, problems } = analyzeDocument(markdown, locate, { version });
-
-  // Replace from the end so earlier offsets stay valid.
-  let out = markdown;
-  for (let i = cells.length - 1; i >= 0; i--) {
-    const { key, compiled } = pieces[i][0];
-    const markup = cellMarkup(cells[i], languages[i], parsed[i], key, compiled.ok ? compiled.definition : undefined);
-    const trailing = markdown.slice(cells[i].start, cells[i].end).endsWith("\n") ? "\n" : "";
-    out = out.slice(0, cells[i].start) + markup + trailing + out.slice(cells[i].end);
-  }
-  return { markdown: out, cellCount: cells.length, problems };
 }
 
 /** One render error listing every problem, with `file:line:column` locations. */
@@ -175,51 +153,3 @@ function pieceLocation(cell: ScannedCell, parsed: ParsedCell, piece: Piece, loca
   const fence = fenceLocation(cell, locate);
   return fence.line === undefined ? fence : { file: fence.file, line: fence.line + 1 + parsed.bodyLineOffset + piece.startLine };
 }
-
-// ── markup ────────────────────────────────────────────────────────────────
-
-function cellMarkup(cell: ScannedCell, language: OjsLanguage, parsed: ParsedCell, key: string, definition: CellDefinition | undefined): string {
-  const mode = MODES[language];
-  const echo = booleanOption(parsed.options, "echo", true);
-  const output = booleanOption(parsed.options, "output", true);
-  const attrs =
-    `data-ojs-key="${escapeAttribute(key)}" data-ojs-mode="${mode}" ` +
-    `data-ojs-echo="${echo}" data-ojs-output="${output}"`;
-  const def = definition ? jsonForScript(definition) : "null";
-  const raw = `<div class="ojs-output"></div>\n<script type="application/json" class="ojs-def">${def}</script>`;
-  const sourceFence = fenceFor(parsed.body);
-  const rawFence = fenceFor(raw);
-  const lines = [
-    `::: {.ojs-cell ${attrs}}`,
-    `${sourceFence}{.js .ojs-source ${attrs}}`,
-    ...(parsed.body === "" ? [] : parsed.body.split("\n")),
-    sourceFence,
-    `${rawFence}{=html}`,
-    ...raw.split("\n"),
-    rawFence,
-    ":::",
-  ];
-  return lines.map((line) => (line === "" ? line : cell.indent + line)).join("\n");
-}
-
-/** A backtick fence longer than any backtick run in `text`. */
-function fenceFor(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  return "`".repeat(Math.max(3, longest + 1));
-}
-
-export function escapeAttribute(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
-/** JSON that's safe inside a <script> element. */
-export function jsonForScript(value: unknown): string {
-  // U+2028 and U+2029 end lines in older JavaScript parsers; escape them too.
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(LINE_SEPARATOR, "\\u2028")
-    .replace(PARAGRAPH_SEPARATOR, "\\u2029");
-}
-
-const LINE_SEPARATOR = new RegExp(String.fromCharCode(0x2028), "g");
-const PARAGRAPH_SEPARATOR = new RegExp(String.fromCharCode(0x2029), "g");

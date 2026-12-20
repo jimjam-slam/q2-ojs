@@ -3,7 +3,7 @@ import { window } from "./dom.ts";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { HostRegistry, type HostInput, type Sink } from "../../_extensions/ojs/src/preview/hosts.ts";
-import { analyzeDocument, transformDocument } from "../../_extensions/ojs/src/engine/transform.ts";
+import { analyzeDocument } from "../../_extensions/ojs/src/engine/analyze.ts";
 import type { CellSpec } from "../../_extensions/ojs/src/runtime/reconciler.ts";
 
 interface Call {
@@ -44,15 +44,16 @@ const cells: [string, string][] = [
 // Keys come from the source and options, not the syntax, so every fence is `{ojs}`.
 const engineMarkdown = cells.map(([, src]) => "```{ojs}\n" + src + "\n```\n").join("\n");
 
+const engineAnalysis = () => analyzeDocument(engineMarkdown, () => ({ file: "doc.qmd", line: 1 }));
+
+/** The key the engine gives each cell. */
 function engineKeys(): string[] {
-  const { markdown } = transformDocument(engineMarkdown, () => ({ file: "doc.qmd", line: 1 }));
-  return [...markdown.matchAll(/::: \{\.ojs-cell data-ojs-key="([^"]+)"/g)].map((m) => m[1]);
+  return engineAnalysis().pieces.map((ps) => ps[0].key);
 }
 
-/** The body the engine keeps in `.ojs-source` (options removed). */
+/** Each cell's body, without its option lines. */
 function engineBodies(): string[] {
-  const { markdown } = transformDocument(engineMarkdown, () => ({ file: "doc.qmd", line: 1 }));
-  return [...markdown.matchAll(/`{3,}\{\.js \.ojs-source [^}]*\}\n([\s\S]*?)\n`{3,}\n/g)].map((m) => m[1]);
+  return engineAnalysis().parsed.map((p) => p.body);
 }
 
 beforeEach(() => window.document.body.replaceChildren());
@@ -102,7 +103,7 @@ test("a mix of engine and raw blocks still agrees on occurrences", () => {
   const hosts = cells.map(() => host());
   cells.forEach(([lang, src], i) => {
     const language = lang as HostInput["language"];
-    // The first `display(1);` comes from a current capture; the duplicate is raw.
+    // The first `display(1);` is a record output; the duplicate is raw.
     registry.register(hosts[i], i === 0 ? { language, source: bodies[i], key: ek[i] } : { language, source: src });
   });
   const keys = registry.flush();
@@ -474,7 +475,7 @@ test("a raw version 1 block becomes one cell per expression, keyed as the engine
   const calls = pieces.map((p) => sink.calls.find((c) => c.host === p)!);
   assert.deepEqual(calls.map((c) => c.spec?.definition?.output), ["viewof$x", "doubled", undefined]);
   assert.ok(calls.every((c) => c.spec?.output === true));
-  const engine = analyzeDocument("```{ojs}\n" + BLOCK + "\n```\n", () => ({ file: "doc.qmd" }), { split: true, version: 1 });
+  const engine = analyzeDocument("```{ojs}\n" + BLOCK + "\n```\n", () => ({ file: "doc.qmd" }), { version: 1 });
   assert.deepEqual(calls.map((c) => c.key), engine.pieces[0].map((p) => p.key));
 });
 

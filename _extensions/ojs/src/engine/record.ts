@@ -1,18 +1,16 @@
 /**
- * The execution-record path (q2 EXR/OPR): instead of rewriting the markdown,
- * the engine returns a notebook with one code cell per OJS cell, and q2's
- * presenter builds the page (source box, output slot, `echo` and `output`
- * handling) from it.
+ * The execution record (q2 EXR/OPR): the engine returns a notebook with one
+ * code cell per OJS cell, and q2's presenter builds the page (source box,
+ * output slot, `echo` and `output` handling) from it.
  *
- * The cell's output is one `text/html` display: a `.ojs-cell` wrapper holding
- * the `.ojs-output` host and the compiled definition (`script.ojs-def`), the
- * same markup the page runtime already reconciles (design D3). Core owns the
- * source box, so the wrapper no longer carries `.ojs-source`.
+ * Each output is one `text/html` display: a `.ojs-cell` wrapper holding the
+ * `.ojs-output` host and the compiled definition (`script.ojs-def`), which the
+ * page runtime reconciles (design D3).
  */
 
 import { booleanOption } from "../shared/cell.ts";
 import { MODES } from "../shared/compile.ts";
-import { escapeAttribute, jsonForScript, type Analysis, type CompiledPiece } from "./transform.ts";
+import type { Analysis, CompiledPiece } from "./analyze.ts";
 import { ownedCellUnits, type WireUnit } from "./units.ts";
 
 export { ownedCellUnits, type WireUnit };
@@ -38,7 +36,7 @@ function outputHtml(analysis: Analysis, i: number, piece: CompiledPiece, hidden 
   const { languages, parsed } = analysis;
   const mode = MODES[languages[i]];
   const attrs =
-    `data-ojs-key="${escapeAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
+    `data-ojs-key="${htmlAttribute(piece.key)}" data-ojs-mode="${mode}" ` +
     `data-ojs-echo="${booleanOption(parsed[i].options, "echo", true)}" ` +
     `data-ojs-output="${!hidden && booleanOption(parsed[i].options, "output", true)}"`;
   const def = piece.compiled.ok ? jsonForScript(piece.compiled.definition) : "null";
@@ -47,6 +45,23 @@ function outputHtml(analysis: Analysis, i: number, piece: CompiledPiece, hidden 
     `<script type="application/json" class="ojs-def">${def}</script></div>`
   );
 }
+
+/** Text safe inside a double-quoted HTML attribute (a key can carry a cell's label). */
+export function htmlAttribute(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** JSON that's safe inside a <script> element. */
+export function jsonForScript(value: unknown): string {
+  // U+2028 and U+2029 end lines in older JavaScript parsers; escape them too.
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(LINE_SEPARATOR, "\\u2028")
+    .replace(PARAGRAPH_SEPARATOR, "\\u2029");
+}
+
+const LINE_SEPARATOR = new RegExp(String.fromCharCode(0x2028), "g");
+const PARAGRAPH_SEPARATOR = new RegExp(String.fromCharCode(0x2029), "g");
 
 /** The document's `execute:` options, which a cell's own options override. */
 export type ExecuteScope = Record<string, unknown>;

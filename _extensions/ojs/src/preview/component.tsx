@@ -12,12 +12,12 @@
  * blocks get a thin host; everything else goes to q2's own `CodeBlock`
  * (`MermaidCodeBlock`), so mermaid keeps working.
  *
- * When q2 presents the engine's execution record, a current cell arrives as
- * q2's own source box (left to q2) and, per cell the engine compiled, a raw
- * HTML `.ojs-cell` output carrying the key and compiled definition. The
- * `RawBlock` override turns each of those into a host. q2 doesn't re-run the
- * engine while you type, so a cell you edit arrives as a raw `{ojs}` fence
- * instead, which `CodeBlock` compiles in the browser.
+ * q2 presents the engine's execution record: a current cell arrives as q2's
+ * own source box (left to q2) and, per cell the engine compiled, a raw HTML
+ * `.ojs-cell` output carrying the key and compiled definition. The `RawBlock`
+ * override turns each of those into a host. Until the engine runs again
+ * (`preview.engine: auto` on save, or Re-execute), a cell you edit arrives as
+ * a raw `{ojs}` fence instead, which `CodeBlock` compiles in the browser.
  */
 
 import { booleanOption, parseCell } from "../shared/cell.ts";
@@ -77,34 +77,17 @@ interface OjsBlock {
 
 const RAW = /^\{(ojs)\}$/;
 
-function attribute(attrs: [string, string][], name: string): string | undefined {
-  // Accept the attribute with or without its `data-` prefix.
-  return attrs.find(([k]) => k === `data-${name}` || k === name)?.[1];
-}
-
-/** Recognize the two forms of an OJS cell in the preview's AST (spec ojs-preview). */
+/** Recognize a raw `{ojs}` fence: a cell edited since the engine last ran (spec ojs-preview). */
 function ojsBlock(node: CodeBlockNode): OjsBlock | null {
-  const [[, classes, attrs], text] = node.c;
+  const [[, classes], text] = node.c;
   const raw = classes.map((c) => RAW.exec(c)?.[1]).find((l) => l !== undefined);
-  if (raw) {
-    const cell = parseCell(text);
-    return {
-      input: { language: raw as OjsLanguage, source: text },
-      echoSource: cell.body,
-      echo: booleanOption(cell.options, "echo", true),
-    };
-  }
-  if (classes.includes("ojs-source")) {
-    const key = attribute(attrs, "ojs-key");
-    const mode = attribute(attrs, "ojs-mode");
-    if (!key || (mode !== "ojs" && mode !== "js")) return null;
-    return {
-      input: { language: mode === "ojs" ? "ojs1" : "ojs2", source: text, key, output: attribute(attrs, "ojs-output") !== "false" },
-      echoSource: text,
-      echo: attribute(attrs, "ojs-echo") !== "false",
-    };
-  }
-  return null;
+  if (!raw) return null;
+  const cell = parseCell(text);
+  return {
+    input: { language: raw as OjsLanguage, source: text },
+    echoSource: cell.body,
+    echo: booleanOption(cell.options, "echo", true),
+  };
 }
 
 /** A ref for an element React never fills, registered with the runtime as a host. */
