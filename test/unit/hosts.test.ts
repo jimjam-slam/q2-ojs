@@ -387,3 +387,58 @@ test("a cell defining several duplicated names lists them all", () => {
   registry.flush();
   assert.equal(sink.calls[0].spec?.error, "`a`, `b` are defined in more than one cell");
 });
+
+// ── the document's version, read from record outputs ──────────────────────
+
+const recordDefinition = (mode: "ojs" | "js") => ({
+  mode,
+  body: "() => 1",
+  inputs: [],
+  outputs: [],
+  autodisplay: true,
+  autoview: false,
+  automutable: false,
+});
+
+test("with no record output on the page, a raw {ojs} fence compiles as the default version (2)", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  registry.register(host(), { language: "ojs", source: "x = 1" });
+  registry.flush();
+  assert.equal(sink.calls[0].spec?.definition, null);
+  assert.match(sink.calls[0].spec?.error ?? "", /SyntaxError/);
+});
+
+test("a version 1 record output makes raw {ojs} fences compile as version 1", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  registry.register(host(), { language: "ojs1", source: "", key: "abc:0", definition: recordDefinition("ojs") });
+  const raw = host();
+  registry.register(raw, { language: "ojs", source: "x = 1" });
+  registry.flush();
+  const call = sink.calls.find((c) => c.host === raw)!;
+  assert.equal(call.spec?.definition?.mode, "ojs");
+  assert.equal(call.spec?.definition?.output, "x");
+});
+
+test("a version 2 record output keeps raw fences on version 2", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  registry.register(host(), { language: "ojs2", source: "", key: "abc:0", definition: recordDefinition("js") });
+  const raw = host();
+  registry.register(raw, { language: "ojs", source: "const y = 2;" });
+  registry.flush();
+  assert.equal(sink.calls.find((c) => c.host === raw)?.spec?.definition?.mode, "js");
+});
+
+test("a raw fence recompiles when a record output arrives and shows the version", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  const raw = host();
+  registry.register(raw, { language: "ojs", source: "x = 1" });
+  registry.flush();
+  registry.register(host(), { language: "ojs1", source: "", key: "abc:0", definition: recordDefinition("ojs") });
+  registry.flush();
+  const last = sink.calls.filter((c) => c.host === raw).pop()!;
+  assert.equal(last.spec?.definition?.mode, "ojs");
+});
