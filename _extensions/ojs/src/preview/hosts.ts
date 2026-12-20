@@ -18,8 +18,10 @@
  */
 
 import { parseCell, type OptionValue } from "../shared/cell.ts";
-import { compileCell, definedNames, type CellDefinition, type CompileResult, type OjsLanguage } from "../shared/compile.ts";
+import { compileCell, definedNames, resolveLanguage, type CellDefinition, type CompileResult, type OjsLanguage } from "../shared/compile.ts";
+import { DEFAULT_VERSION, type OjsVersion } from "../engine/version.ts";
 import { keyBase, splitKey } from "../shared/keys.ts";
+import { splitCells } from "../shared/split.ts";
 import type { CellSpec } from "../runtime/reconciler.ts";
 
 export interface HostInput {
@@ -39,6 +41,11 @@ export interface HostInput {
    * compile it. The registry uses it as is instead of compiling `source`.
    */
   definition?: CellDefinition | null;
+  /**
+   * For one expression of a split block: its first line within the block's
+   * body, so compile errors count lines from the block, not the expression.
+   */
+  lineOffset?: number;
 }
 
 export interface Sink {
@@ -84,7 +91,15 @@ export class HostRegistry {
   private readonly orphans = new Map<string, Timer>();
   private readonly edits = new Map<HTMLElement, Timer>();
   private readonly editsDue = new Set<HTMLElement>();
+  /**
+   * A raw version 1 block holds any number of cells, one per top-level
+   * expression, as the engine splits it. Each gets a child element of the
+   * block's host, which stands in as that cell's host.
+   */
+  private readonly pieceHosts = new Map<HTMLElement, HTMLElement[]>();
   private scheduled = false;
+  /** The document's `ojs: version:`, as the engine's outputs on the page show it. */
+  private version: OjsVersion = DEFAULT_VERSION;
   private readonly sink: Sink;
   private readonly beforeFlush: () => void;
   private readonly orphanGraceMs: number;
@@ -104,6 +119,7 @@ export class HostRegistry {
 
   unregister(host: HTMLElement): void {
     if (!this.hosts.delete(host)) return;
+    this.setPieceCount(host, 0);
     clearTimeout(this.edits.get(host));
     this.edits.delete(host);
     this.editsDue.delete(host);
@@ -150,12 +166,13 @@ export class HostRegistry {
   flush(): Map<HTMLElement, string> {
     this.scheduled = false;
     this.beforeFlush();
+    this.version = documentVersion(this.hosts.values());
 
     // 1. Keys in document order, exactly as the engine computes them. A host
     //    whose key is brand new (not held by any host a moment ago) is being
     //    edited: until typing pauses, it keeps the input it was defined from.
     //    Anything else (a new host, or a cell moving between hosts) applies now.
-    const inputs = new Map(this.hosts);
+    const inputs = this.expand(this.hosts);
     let { keys, prepared } = this.keysFor(inputs);
     if (this.debounceMs > 0) {
       const held = new Set(this.assigned.values());
@@ -238,9 +255,62 @@ export class HostRegistry {
     this.orphans.delete(key);
   }
 
+  /**
+   * The registered hosts, with each raw version 1 block replaced by its
+   * expressions: one input per expression, on the block's child elements.
+   * Each keeps the block's option lines, so its key is the one the engine
+   * gives that expression.
+   */
+  private expand(registered: ReadonlyMap<HTMLElement, HostInput>): Map<HTMLElement, HostInput> {
+    const out = new Map<HTMLElement, HostInput>();
+    for (const [host, input] of registered) {
+      const pieces = this.piecesOf(input);
+      const children = this.setPieceCount(host, pieces?.length ?? 0);
+      if (!pieces) out.set(host, input);
+      else pieces.forEach((piece, i) => out.set(children[i], piece));
+    }
+    return out;
+  }
+
+  /** A raw block's expressions, if it's version 1; `undefined` otherwise. */
+  private piecesOf(input: HostInput): HostInput[] | undefined {
+    if (input.key !== undefined || resolveLanguage(input.language, this.version) !== "ojs1") return undefined;
+    const lines = input.source.replace(/\r\n?/g, "\n").split("\n");
+    const { bodyLineOffset, body } = parseCell(input.source);
+    const prefix = lines.slice(0, bodyLineOffset).map((line) => `${line}\n`).join("");
+    return splitCells(body).map((piece) => ({
+      language: "ojs1",
+      source: prefix + piece.source,
+      lineOffset: piece.startLine,
+    }));
+  }
+
+  /** Make `host` hold exactly `n` piece hosts (reusing them in order) and return them. */
+  private setPieceCount(host: HTMLElement, n: number): HTMLElement[] {
+    const children = this.pieceHosts.get(host) ?? [];
+    while (children.length < n) {
+      const child = host.ownerDocument.createElement("div");
+      child.className = "ojs-preview-piece";
+      host.append(child);
+      children.push(child);
+    }
+    for (const child of children.splice(n)) {
+      child.remove();
+      clearTimeout(this.edits.get(child));
+      this.edits.delete(child);
+      this.editsDue.delete(child);
+      this.applied.delete(child);
+    }
+    if (n === 0) this.pieceHosts.delete(host);
+    else this.pieceHosts.set(host, children);
+    return children;
+  }
+
   private prepare(input: HostInput): Prepared {
     const compiled = input.definition === undefined ? "" : JSON.stringify(input.definition);
-    const cacheKey = `${input.language}\u0000${input.key ?? ""}\u0000${input.source}\u0000${compiled}`;
+    // A raw `{ojs}` fence compiles with the document's version, like the engine.
+    const language = resolveLanguage(input.language, this.version);
+    const cacheKey = `${language}\u0000${input.key ?? ""}\u0000${input.source}\u0000${compiled}`;
     const cached = this.cache.get(cacheKey);
     if (cached) return cached;
     const cell = input.key === undefined ? parseCell(input.source) : { options: {}, body: input.source, bodyLineOffset: 0 };
@@ -248,7 +318,7 @@ export class HostRegistry {
       base: input.key === undefined ? keyBase(cell) : splitKey(input.key).base,
       explicitKey: input.key,
       options: cell.options,
-      result: precompiled(input) ?? compileCell(input.language, cell.body, cell.bodyLineOffset),
+      result: precompiled(input) ?? compileCell(language, cell.body, cell.bodyLineOffset + (input.lineOffset ?? 0)),
     };
     if (this.cache.size > 500) this.cache.clear();
     this.cache.set(cacheKey, p);
@@ -261,6 +331,22 @@ export class HostRegistry {
     if (problem !== undefined || !p.result.ok) return { definition: null, error: problem, output };
     return { definition: p.result.definition, output };
   }
+}
+
+/**
+ * The document's `ojs: version:`. Components can't read document metadata, but
+ * every cell in a document has the same version, and each output of the
+ * engine's record says which syntax it compiled (`data-ojs-mode`). With none
+ * on the page (a new document, or every cell edited since the last render),
+ * the default.
+ */
+export function documentVersion(inputs: Iterable<HostInput>): OjsVersion {
+  for (const input of inputs) {
+    if (input.definition === undefined) continue;
+    if (input.language === "ojs1") return 1;
+    if (input.language === "ojs2") return 2;
+  }
+  return DEFAULT_VERSION;
 }
 
 /** The engine's compile result, for an input that carries one. */

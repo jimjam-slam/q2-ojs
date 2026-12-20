@@ -3,7 +3,7 @@ import { window } from "./dom.ts";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { HostRegistry, type HostInput, type Sink } from "../../_extensions/ojs/src/preview/hosts.ts";
-import { transformDocument } from "../../_extensions/ojs/src/engine/transform.ts";
+import { analyzeDocument, transformDocument } from "../../_extensions/ojs/src/engine/transform.ts";
 import type { CellSpec } from "../../_extensions/ojs/src/runtime/reconciler.ts";
 
 interface Call {
@@ -23,6 +23,15 @@ function recordingSink(): Sink & { calls: Call[] } {
 }
 
 const host = () => window.document.body.appendChild(window.document.createElement("div"));
+
+/**
+ * The key of the cell `h` shows: a version 1 block's cells sit on child
+ * elements of its host (one per expression), others on the host itself.
+ */
+const keyIn = (keys: ReadonlyMap<HTMLElement, string>, h: HTMLElement) =>
+  [...keys].find(([e]) => e === h || h.contains(e))?.[1];
+/** Whether an upsert landed in `h`, directly or on one of its piece elements. */
+const inHost = (h: HTMLElement) => (c: Call) => c.host !== undefined && h.contains(c.host);
 
 /** Cells as raw `{ojs…}` blocks in the preview, and as one engine document. */
 const cells: [string, string][] = [
@@ -56,7 +65,7 @@ test("raw blocks get the same keys as the engine emits", () => {
   const hosts = cells.map(() => host());
   cells.forEach(([lang, src], i) => registry.register(hosts[i], { language: lang as HostInput["language"], source: src }));
   const keys = registry.flush();
-  assert.deepEqual(hosts.map((h) => keys.get(h)), engineKeys());
+  assert.deepEqual(hosts.map((h) => keyIn(keys, h)), engineKeys());
 });
 
 test("keys follow document order, not registration order", () => {
@@ -66,7 +75,7 @@ test("keys follow document order, not registration order", () => {
     registry.register(hosts[i], { language: cells[i][0] as HostInput["language"], source: cells[i][1] });
   }
   const keys = registry.flush();
-  assert.deepEqual(hosts.map((h) => keys.get(h)), engineKeys());
+  assert.deepEqual(hosts.map((h) => keyIn(keys, h)), engineKeys());
 });
 
 test("a cell keeps its key moving from the engine form to the raw form", () => {
@@ -83,7 +92,7 @@ test("a cell keeps its key moving from the engine form to the raw form", () => {
   });
   const a = engineForm.flush();
   const b = rawForm.flush();
-  assert.deepEqual(hostsA.map((h) => a.get(h)), hostsB.map((h) => b.get(h)));
+  assert.deepEqual(hostsA.map((h) => keyIn(a, h)), hostsB.map((h) => keyIn(b, h)));
 });
 
 test("a mix of engine and raw blocks still agrees on occurrences", () => {
@@ -97,7 +106,7 @@ test("a mix of engine and raw blocks still agrees on occurrences", () => {
     registry.register(hosts[i], i === 0 ? { language, source: bodies[i], key: ek[i] } : { language, source: src });
   });
   const keys = registry.flush();
-  assert.deepEqual(hosts.map((h) => keys.get(h)), ek);
+  assert.deepEqual(hosts.map((h) => keyIn(keys, h)), ek);
 });
 
 // ── reconcile calls ──────────────────────────────────────────────────────
@@ -230,7 +239,7 @@ test("a cell whose host is replaced in a later task keeps its key (React remount
   assert.deepEqual(sink.calls.filter((c) => c.op === "release"), [], "never released");
   const last = sink.calls.at(-1)!;
   assert.equal(last.key, key);
-  assert.equal(last.host, after, "the same key, now on the new host");
+  assert.ok(inHost(after)(last), "the same key, now on the new host");
 });
 
 test("hosts detached from the document are left out", () => {
@@ -279,11 +288,12 @@ test("a host handed a cell another host held applies at once (React reuse after 
   const sink = recordingSink();
   const registry = new HostRegistry(sink, { debounceMs: 10_000, orphanGraceMs: 10_000 });
   const [h1, h2] = [host(), host()];
-  const a: HostInput = { language: "ojs1", source: "viewof n = Inputs.range([0, 10])" };
+  const a: HostInput = { language: "ojs2", source: "const n = view(Inputs.range([0, 10]));" };
   const b: HostInput = { language: "ojs2", source: "display(n);" };
   registry.register(h1, a);
   registry.register(h2, b);
   const before = registry.flush();
+  const [keyA, keyB] = [keyIn(before, h1), keyIn(before, h2)];
   sink.calls.length = 0;
 
   // A paragraph was inserted above: h1 now shows nothing OJS (unmounted), h2 shows a.
@@ -291,9 +301,9 @@ test("a host handed a cell another host held applies at once (React reuse after 
   h1.remove();
   registry.register(h2, a);
   const after = registry.flush();
-  assert.equal(after.get(h2), before.get(h1), "a's key moved to h2 immediately, not debounced");
+  assert.equal(keyIn(after, h2), keyA, "a's key moved to h2 immediately, not debounced");
   // b no longer appears anywhere, so its key goes; a's must not.
-  assert.deepEqual(sink.calls.filter((c) => c.op === "release").map((c) => c.key), [before.get(h2)]);
+  assert.deepEqual(sink.calls.filter((c) => c.op === "release").map((c) => c.key), [keyB]);
 });
 
 test("an edit that breaks a cell keeps its last good version under a badge", () => {
@@ -386,4 +396,129 @@ test("a cell defining several duplicated names lists them all", () => {
   registry.register(host(), { language: "ojs2", source: "const a = 3, b = 4;" });
   registry.flush();
   assert.equal(sink.calls[0].spec?.error, "`a`, `b` are defined in more than one cell");
+});
+
+// ── the document's version, read from record outputs ──────────────────────
+
+const recordDefinition = (mode: "ojs" | "js") => ({
+  mode,
+  body: "() => 1",
+  inputs: [],
+  outputs: [],
+  autodisplay: true,
+  autoview: false,
+  automutable: false,
+});
+
+test("with no record output on the page, a raw {ojs} fence compiles as the default version (2)", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  registry.register(host(), { language: "ojs", source: "x = 1" });
+  registry.flush();
+  assert.equal(sink.calls[0].spec?.definition, null);
+  assert.match(sink.calls[0].spec?.error ?? "", /SyntaxError/);
+});
+
+test("a version 1 record output makes raw {ojs} fences compile as version 1", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  registry.register(host(), { language: "ojs1", source: "", key: "abc:0", definition: recordDefinition("ojs") });
+  const raw = host();
+  registry.register(raw, { language: "ojs", source: "x = 1" });
+  registry.flush();
+  const call = sink.calls.find(inHost(raw))!;
+  assert.equal(call.spec?.definition?.mode, "ojs");
+  assert.equal(call.spec?.definition?.output, "x");
+});
+
+test("a version 2 record output keeps raw fences on version 2", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  registry.register(host(), { language: "ojs2", source: "", key: "abc:0", definition: recordDefinition("js") });
+  const raw = host();
+  registry.register(raw, { language: "ojs", source: "const y = 2;" });
+  registry.flush();
+  assert.equal(sink.calls.find((c) => c.host === raw)?.spec?.definition?.mode, "js");
+});
+
+test("a raw fence recompiles when a record output arrives and shows the version", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  const raw = host();
+  registry.register(raw, { language: "ojs", source: "x = 1" });
+  registry.flush();
+  registry.register(host(), { language: "ojs1", source: "", key: "abc:0", definition: recordDefinition("ojs") });
+  registry.flush();
+  const last = sink.calls.filter(inHost(raw)).pop()!;
+  assert.equal(last.spec?.definition?.mode, "ojs");
+});
+
+// ── splitting raw version 1 blocks ───────────────────────────────────────
+
+/** A record output that marks the page as version 1. */
+function markVersion1(registry: HostRegistry) {
+  registry.register(host(), { language: "ojs1", source: "", key: "rec:0", definition: recordDefinition("ojs") });
+}
+
+const BLOCK = "//| echo: false\nviewof x = Inputs.range([0, 10])\ndoubled = x * 2\n\nx + 4";
+
+test("a raw version 1 block becomes one cell per expression, keyed as the engine keys them", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  markVersion1(registry);
+  const h = host();
+  registry.register(h, { language: "ojs", source: BLOCK });
+  registry.flush();
+  const pieces = [...h.children] as HTMLElement[];
+  assert.equal(pieces.length, 3);
+  const calls = pieces.map((p) => sink.calls.find((c) => c.host === p)!);
+  assert.deepEqual(calls.map((c) => c.spec?.definition?.output), ["viewof$x", "doubled", undefined]);
+  assert.ok(calls.every((c) => c.spec?.output === true));
+  const engine = analyzeDocument("```{ojs}\n" + BLOCK + "\n```\n", () => ({ file: "doc.qmd" }), { split: true, version: 1 });
+  assert.deepEqual(calls.map((c) => c.key), engine.pieces[0].map((p) => p.key));
+});
+
+test("a block the parser rejects stays whole, its error's line counted in the block", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  markVersion1(registry);
+  const h = host();
+  registry.register(h, { language: "ojs", source: "//| echo: false\na = 1\nb = (" });
+  registry.flush();
+  assert.equal(h.children.length, 1);
+  const call = sink.calls.find(inHost(h))!;
+  assert.match(call.spec?.error ?? "", /line 3/);
+});
+
+test("removing an expression removes its cell and element", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink, { debounceMs: 0, orphanGraceMs: 0 });
+  markVersion1(registry);
+  const h = host();
+  registry.register(h, { language: "ojs", source: "a = 1\nb = 2" });
+  registry.flush();
+  assert.equal(h.children.length, 2);
+  registry.register(h, { language: "ojs", source: "a = 1" });
+  registry.flush();
+  assert.equal(h.children.length, 1);
+});
+
+test("unregistering a split block removes its piece elements", () => {
+  const registry = new HostRegistry(recordingSink());
+  markVersion1(registry);
+  const h = host();
+  registry.register(h, { language: "ojs", source: "a = 1\nb = 2" });
+  registry.flush();
+  registry.unregister(h);
+  assert.equal(h.children.length, 0);
+});
+
+test("version 2 blocks aren't split", () => {
+  const sink = recordingSink();
+  const registry = new HostRegistry(sink);
+  const h = host();
+  registry.register(h, { language: "ojs", source: "const a = 1;\nconst b = 2;" });
+  registry.flush();
+  assert.equal(h.children.length, 0);
+  assert.equal(sink.calls[0].host, h);
 });
