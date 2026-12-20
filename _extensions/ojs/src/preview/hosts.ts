@@ -18,7 +18,7 @@
  */
 
 import { parseCell, type OptionValue } from "../shared/cell.ts";
-import { compileCell, definedNames, type CompileResult, type OjsLanguage } from "../shared/compile.ts";
+import { compileCell, definedNames, type CellDefinition, type CompileResult, type OjsLanguage } from "../shared/compile.ts";
 import { keyBase, splitKey } from "../shared/keys.ts";
 import type { CellSpec } from "../runtime/reconciler.ts";
 
@@ -33,6 +33,12 @@ export interface HostInput {
   key?: string;
   /** For engine blocks, `data-ojs-output`; raw blocks read `//| output`. */
   output?: boolean;
+  /**
+   * The engine's compiled cell, for an output block from an execution record
+   * (with `key`; `source` is then unused). `null` if the engine couldn't
+   * compile it. The registry uses it as is instead of compiling `source`.
+   */
+  definition?: CellDefinition | null;
 }
 
 export interface Sink {
@@ -233,7 +239,8 @@ export class HostRegistry {
   }
 
   private prepare(input: HostInput): Prepared {
-    const cacheKey = `${input.language}\u0000${input.key ?? ""}\u0000${input.source}`;
+    const compiled = input.definition === undefined ? "" : JSON.stringify(input.definition);
+    const cacheKey = `${input.language}\u0000${input.key ?? ""}\u0000${input.source}\u0000${compiled}`;
     const cached = this.cache.get(cacheKey);
     if (cached) return cached;
     const cell = input.key === undefined ? parseCell(input.source) : { options: {}, body: input.source, bodyLineOffset: 0 };
@@ -241,7 +248,7 @@ export class HostRegistry {
       base: input.key === undefined ? keyBase(cell) : splitKey(input.key).base,
       explicitKey: input.key,
       options: cell.options,
-      result: compileCell(input.language, cell.body, cell.bodyLineOffset),
+      result: precompiled(input) ?? compileCell(input.language, cell.body, cell.bodyLineOffset),
     };
     if (this.cache.size > 500) this.cache.clear();
     this.cache.set(cacheKey, p);
@@ -254,6 +261,13 @@ export class HostRegistry {
     if (problem !== undefined || !p.result.ok) return { definition: null, error: problem, output };
     return { definition: p.result.definition, output };
   }
+}
+
+/** The engine's compile result, for an input that carries one. */
+function precompiled(input: HostInput): CompileResult | undefined {
+  if (input.definition === undefined) return undefined;
+  if (input.definition === null) return { ok: false, error: { message: "the cell failed to compile when the page was rendered" } };
+  return { ok: true, definition: input.definition };
 }
 
 /** The message for a cell's compile error or duplicated names, if any. */
