@@ -12,7 +12,7 @@ examples, the live-preview table and the preview error cases were not.
 
 ## Setup
 
-- q2 nightly `2.0.55-nightly.20261220` (earlier, `0.36.0-nightly.20261024`, built from `ab976ef21`) and Node 24.22.1 in `.tools/`.
+- q2 nightly `2.0.56-nightly.20261223` (earlier, `2.0.55-nightly.20261220` and `0.36.0-nightly.20261024`, built from `ab976ef21`) and Node 24.22.1 in `.tools/`.
 - Notebook Kit 2.8.0, d3-require 1.3.0, esbuild 0.28.2, jsdom 26.1.0 (pinned in `package.json`).
 - R 4.5.2 with knitr 1.51 and rmarkdown 2.31.
 - Python 3.15.2 with ipykernel 7.4.0 and jupyter_client 8.10.0, in a virtualenv (`.tools/jupyter-venv`, its `bin/` first on `PATH` so q2 finds the kernel). No Julia. The preview error cases below predate it.
@@ -110,7 +110,7 @@ q2 presents the engine's record on every route checked: `q2 render`, `q2 preview
 | A version 1 block with three expressions, rendered | Three outputs, each after its own expression: the slider, `doubled = 6`, `7` |
 | `//| echo: false` and `//| output: false` cells, rendered | The `echo: false` cell showed `hidden = 30` with no source; the `output: false` cell showed nothing, and a cell using its value showed "quiet=300", then 500 after moving the slider |
 | `examples/version2.qmd`, "Hidden cells": an `output: false` cell and an `include: false` cell, used by a third | The `output: false` cell showed its source only; the `include: false` cell showed nothing at all; the third showed "Range: 12° to 23°" |
-| `execute: output: false` in front matter, one cell with `//| output: true` | The first cell's code rode on the second cell's outputs; only the second cell showed |
+| `execute: output: false` in front matter, one cell with `//| output: true` | Only the second cell showed. (Then, the first cell's code rode on the second cell's outputs; see the hidden-cells section for how it works now) |
 | Live preview, current cells | Every cell ran from the engine's output; the slider updated dependent cells. q2 doesn't make these cells editable in place |
 | Quarto Hub, edit mode, a slider in a cell added since the last run | Dragging it updated its dependent cell without opening q2's editor; clicking the cell's source opened it |
 | Live preview, `manual`, edit a version 1 cell `hidden = x * 10` → `x * 11` | Stayed a raw fence, compiled as version 1: `hidden = 33` (before: a version 2 `SyntaxError`) |
@@ -131,3 +131,15 @@ q2 presents the engine's record on every route checked: `q2 render`, `q2 preview
 | The stand-in in a `.qmd` under `_extensions/ojs/`, pulled in with `{{< include >}}` | Worked the same, and the hidden setup cell's source wasn't on the page |
 | The engine returning markdown with an extra Python cell | Ignored: q2 builds the page from the record and the original source, so an engine can't add cells |
 | R: what knitr's input holds | With no `engine:` line, q2 has already laid out the OJS cell (```` ```{.ojs .cell-code} ```` and the engine's output), so q2's `needs_ojs` regex for ```` ```{ojs ```` finds nothing and `ojs_define` isn't defined; with `engine: [knitr, ojs]` knitr sees the original fence |
+
+## Hidden cells kept by q2 (q2 `2.0.56-nightly.20261223`)
+
+The engine declares `hidesOutputInsteadOfDropping` ([quarto-dev/q2#1676](https://github.com/quarto-dev/q2/pull/1676)), so q2 keeps the outputs of `output: false` and `include: false` cells inside `div.hidden` instead of dropping them. Each hidden cell's outputs are marked `data-ojs-output="false"`, so the runtime runs the cell without rendering its values. This replaces the earlier workaround, which attached hidden cells' code to a visible neighbour.
+
+| Check | Observed |
+|---|---|
+| `test/e2e/hidden.qmd`: `execute: include: false`, one cell also `output: false`, the last cell `include: true` and `echo: false`, rendered | Only "n squared is 36" showed: no source, no values from the two hidden cells. Before, with no visible cell before or after, the workaround had to put both on the one visible cell |
+| `examples/version2.qmd`, "Hidden cells", rendered | The `output: false` cell showed its source only; the `include: false` cell showed nothing; the third showed "Range: 12° to 23°" |
+| `test/e2e/hidden.qmd` in live preview | The two hidden cells' hosts were registered but not shown; "n squared is 36" |
+| Live preview, `preview.engine: auto`, change the hidden `const n = 6` to `7` on disk | "n squared is 49" about 2 s after the save; the hidden source never appeared |
+
