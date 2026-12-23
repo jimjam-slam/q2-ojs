@@ -1,51 +1,41 @@
 # Observable JavaScript for Quarto 2
 
-An engine extension that brings Observable JavaScript (OJS) to
+A Quarto engine extension that brings Observable JavaScript (OJS) to
 [Quarto 2 (q2)](https://github.com/quarto-dev/q2), built on Observable's
-[Notebook Kit](https://github.com/observablehq/notebook-kit). It started as a
-proof of concept for
-[quarto-dev discussion #14877](https://github.com/orgs/quarto-dev/discussions/14877),
-which asked whether OJS could live entirely in a third-party extension. It can,
-with the gaps listed below.
+[Notebook Kit](https://github.com/observablehq/notebook-kit).
 
 > [!WARNING]
 > Built against a q2 nightly (`2.0.56-nightly.20261223`). q2 is pre-release and
 > its extension surfaces are changing.
 
-## What it does
+With `q2-ojs` installed in your Quarto project, you can add **`{ojs}`** code cells to your q2 documents, just as in Quarto 1.
 
-- One cell language, **`{ojs}`**, and one document setting, `ojs: version:`,
-  which chooses its syntax. Set it in front matter or `_quarto.yml`:
+Observable JavaScript comes in two flavours:
 
-  ```yaml
-  ojs:
-    version: 2   # 1 or 2; the default is 2
-  ```
+- **Version 2** (the default) is the language of Observable Notebooks 2.0 and
+  Observable Framework: plain JavaScript where top-level declarations
+  are reactive and `display()` shows values.
+- **Version 1** is the syntax of original Observable notebooks and Quarto 1's
+  `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports).
 
-  - **Version 2** (the default) is Observable JavaScript, the language of
-    Observable Notebooks 2.0: plain JavaScript where top-level declarations
-    are reactive and `display()` shows values. It compiles with Notebook Kit's
-    `js` mode, one cell per block.
-  - **Version 1** is the syntax of original Observable notebooks and Quarto 1's
-    `{ojs}` cells (`viewof`, `mutable`, named cells, notebook imports). It
-    compiles with Notebook Kit's `ojs` mode, and a block with several
-    expressions becomes one cell per expression, each followed by its own
-    output, as in Quarto 1. A Quarto 1 document that uses `{ojs}` needs
-    `ojs: version: 1` to keep its syntax.
+If you're migrating a Quarto 1 document that uses version 1 OJS to q2, you'll need to specify the OJS version in the document frontmatter (or `_quarto.yml`) using `ojs: version:`:
 
-  A document has one version: `{ojs1}` and `{ojs2}` are not cell languages.
-- Cells are compiled at render time. **Syntax errors and names defined in more
-  than one cell fail the render**, with `file:line:column` for each problem.
-- The engine returns its cells to q2 as an execution record, and q2 lays out
-  the page: source boxes, code copying, `echo` and the other cell options.
-- Rendered pages run cells with Notebook Kit's runtime, shipped with the page
-  (one script, shared across a website in `site_libs`), so the runtime itself
-  needs no network.
-- Mixes with other engines' cells. `ojs_define()` passes data to OJS cells
-  only from R, with knitr running before this engine (see below).
-- **Live preview**: with the preview component, cells run in `q2 preview` and
-  Quarto Hub, and update as you edit, keeping state (like a slider's value)
-  across edits.
+```yaml
+ojs:
+  version: 1   # 1 or 2; the default is 2
+```
+
+The extension also ships a preview component for use with `q2 preview` and
+Quarto Hub. To use it, add the component to your frontmatter (you may need to
+check where the extension is installed — see [Installing](#installing) below):
+
+```yaml
+render-components:
+  - \_extensions/ojs/dist/ojs-preview.tsx
+```
+
+See [Live preview](#live-preview-optional) below for what it does and how to
+set it up.
 
 ## Requirements
 
@@ -59,31 +49,25 @@ with the gaps listed below.
 
 ## Installing
 
-Use q2's `q2 add`, from your project's folder (for a single document outside a
+Use q2's `q2 add` (_not_ `quarto add`), from your project's folder (or, for a single document outside a
 project, from the document's folder):
 
 ```bash
-q2 add jimjam-slam/q2-ojs        # from GitHub
-q2 add path/to/q2-ojs            # from a local checkout or a .zip/.tar.gz of one
+q2 add jimjam-slam/q2-ojs    # from GitHub
+q2 add path/to/q2-ojs        # from a local checkout or a .zip/.tar.gz of one
 ```
 
-Where it lands matters for live preview (see below):
+If you're using the live preview component, you'll need to check where it has
+installed, as this varies with the installation method:
 
 | Installed from | Installed to |
 |---|---|
 | GitHub (`q2 add jimjam-slam/q2-ojs`) | `_extensions/jimjam-slam/ojs/` |
 | A local folder or archive | `_extensions/ojs/` |
 
-Copying `_extensions/ojs/` into your project's `_extensions/` folder by hand
-works too. The built files in `_extensions/ojs/dist/` are committed, so no
-build step is needed. (The TypeScript sources in `src/` come along; nothing
-uses them at render time.)
-
-Quarto 1's `quarto add` won't install it: Quarto 1's extension schema rejects
-the static engine keys q2 uses (`name`, `claims` and so on). `q2 install` is
-only for TinyTeX and Chromium.
-
 ## Writing cells
+
+Cells in version 2 OJS look like this:
 
 ````markdown
 ```{ojs}
@@ -96,7 +80,13 @@ display(`Area: ${area.toFixed(0)}`);
 ```
 ````
 
-With `ojs: version: 1`, the first cell is `viewof radius = Inputs.range(…)`.
+Cells in version 1 look like this:
+
+````markdown
+```{ojs}
+viewof radius = Inputs.range([5, 50], {value: 20, label: "Radius"})
+```
+````
 
 Cell options go in `//|` lines at the top of a cell. `echo`, `output` and
 `include` can also be set for a whole document under `execute:`, and a cell's
@@ -109,8 +99,25 @@ own option wins.
 | `//| include: false` | Hide the source and the values; the cell still runs. |
 | `//| label: name` | Give the cell a stable identity, so live preview keeps its state while you edit it. |
 
-Libraries: the standard library provides `d3`, `Plot`, `Inputs`, `htl`, `md`,
-`tex` and more. In version 2 documents, import from npm with
+Cells are compiled when the document renders. A syntax error, or a name
+defined in more than one cell (including `viewof x` alongside `x`), fails the
+render with the file, line and column of each problem:
+
+```
+Error: Execution failed in ojs: 2 problems in OJS cells:
+  …/report.qmd:10:7: ojs cell: Unexpected token
+  `x` is defined in more than one cell (…/report.qmd:6, …/report.qmd:14)
+```
+
+As part of Notebook Kit, you get access to a number of JavaScript libraries:
+
+- `d3`
+- Observable `Plot`
+- Observable `Inputs`
+- Templating with `htl`, `md`, `tex`, `svg`
+- and more.
+
+In version 2 documents, import from npm with
 `import {median} from "npm:d3-array"`. In version 1 documents, static `import`
 loads Observable notebooks (`import {chart} from "@d3/bar-chart"`), as it did
 in Quarto 1; use `require("d3-array@3")` (UMD packages) or
@@ -135,6 +142,7 @@ ojs_define(cars = head(mtcars, 3))
 ```
 
 ```{ojs}
+// this is ojs version 2 syntax
 const rows = transpose(cars);
 ```
 ````
@@ -150,7 +158,7 @@ first, so q2 has already laid that cell out.
 Python and OJS cells work together in one document, in any engine order, but
 q2's Jupyter engine doesn't define `ojs_define()`, as Quarto 1's did. Calling
 it fails with `NameError: name 'ojs_define' is not defined`. This extension
-doesn't provide it either. If you need it before q2 does, a cell like this one
+doesn't presently provide it either. If you need it before q2 does, a cell like this one
 defines a stand-in in your own document, writing the same payload R's
 `ojs_define()` writes:
 
@@ -166,6 +174,8 @@ def ojs_define(**values):
     text = json.dumps(payload).replace("</", "<\\/")
     display(HTML(f'<script type="ojs-define">{text}</script>'))
 ```
+
+Then use it like:
 
 ```{python}
 ojs_define(temperatures = {"day": [1, 2, 3], "celsius": [12.5, 19.0, 23.25]})
@@ -230,6 +240,67 @@ Hub, the engine only re-runs on edits that are saved to disk (`--allow-edit`).
 The first time a page with OJS cells is previewed, Notebook Kit is loaded from
 jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 
+## Troubleshooting
+
+### "Engine 'ojs' is registered but its runtime is not available"
+
+q2 found this extension but couldn't find a Node.js it can run it with. q2
+runs TypeScript engine extensions with **Node.js 24 or newer**. It looks in
+`QUARTO_NODE` first, then for `node` on your `PATH`, then in common install
+locations. An older Node (such as 22) counts as not found. q2's message
+doesn't say this yet.
+
+Check which Node q2 would find:
+
+```bash
+node --version
+```
+
+If that's older than 24, or `node` isn't found, install Node.js 24 or newer
+(from [nodejs.org](https://nodejs.org) or a version manager), or point
+`QUARTO_NODE` at one you already have:
+
+```bash
+# macOS and Linux
+export QUARTO_NODE=/path/to/node
+```
+
+```powershell
+# Windows (PowerShell): this session only
+$env:QUARTO_NODE = "C:\Program Files\nodejs\node.exe"
+# Windows: for new sessions from now on
+setx QUARTO_NODE "C:\Program Files\nodejs\node.exe"
+```
+
+Then render again.
+
+### Version 1 cells fail as version 2 in live preview
+
+If version 1 code fails in live preview even though the document sets
+`ojs: version: 1` (for example `viewof x = …` gives
+`SyntaxError: Unexpected token`, and `x = 1` gives
+`SyntaxError: Assignment to external variable`), the engine probably hasn't
+run. The preview component
+can't read front matter: it learns the document's version from the engine's
+output on the page, and without that output it assumes version 2.
+
+Check that `q2 render` works for the document. If it fails with the error
+above, fix Node first; live preview picks up the version once the engine
+runs.
+
+### Live preview shows OJS cells as code
+
+- **The component isn't listed.** Each document that should run cells in
+  live preview needs `render-components:` in its own front matter; see
+  [Live preview](#live-preview-optional).
+- **The path doesn't match where the extension was installed.**
+  `q2 add jimjam-slam/q2-ojs` installs to `_extensions/jimjam-slam/ojs/`, so
+  the path is `\_extensions/jimjam-slam/ojs/dist/ojs-preview.tsx`. The
+  documents in `examples/` use `\_extensions/ojs/…`, which matches this
+  repository's layout; change the path if you copy them into a project.
+- **The engine hasn't run,** in which case cells may run but fail; see the
+  two entries above.
+
 ## Known gaps
 
 **Needs a small q2 change to fix:**
@@ -292,9 +363,10 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 - HTML output only; other formats show the code.
 - No inline `` ${…} `` expressions in prose, and no `panel`, `layout` or figure
   cross-references for cells.
-- Notebook Kit's standard library (`d3`, `Plot`, `Inputs` and others) loads
-  from jsDelivr when first used, without version pins, so cells that use it
-  need the network.
+- The OJS runtime ships with the rendered page (one copy per website, in
+  `site_libs`), so it needs no network. Notebook Kit's standard library
+  (`d3`, `Plot`, `Inputs` and others) does: it loads from jsDelivr when first
+  used, without version pins.
 - `require` only loads UMD/AMD packages (as in Quarto 1).
 - No Shiny (`server: shiny`) support.
 - TypeScript in cells isn't type-checked (Notebook Kit strips types).
@@ -319,6 +391,20 @@ Building and testing need Node.js 24. `npm run build` needs `q2` on `PATH`, at
 `.tools/q2/q2`, or named in `Q2`. It also installs the built extension into
 `examples/` and `test/e2e/` for rendering. `OJS_DEBUG_BUILD=1 npm run build`
 keeps the bundles readable.
+
+Notes for developers:
+
+- This started as a proof of concept for
+  [quarto-dev discussion #14877](https://github.com/orgs/quarto-dev/discussions/14877),
+  which asked whether OJS could live entirely in a third-party extension.
+- The engine compiles cells at render time and returns them to q2 as an
+  execution record; q2 lays out the page (source boxes, code copying, `echo`
+  and the other cell options). The page runtime then runs the compiled cells.
+- The built files in `_extensions/ojs/dist/` are committed, so installing
+  needs no build step. The TypeScript sources in `src/` are installed with the
+  extension, but nothing uses them at render time.
+- `q2 install` is only for TinyTeX and Chromium; extensions are installed with
+  `q2 add`.
 
 Layout:
 
