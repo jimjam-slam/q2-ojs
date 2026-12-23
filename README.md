@@ -41,7 +41,8 @@ with the gaps listed below.
 - Rendered pages run cells with Notebook Kit's runtime, shipped with the page
   (one script, shared across a website in `site_libs`), so the runtime itself
   needs no network.
-- Mixes with R: `ojs_define()` in knitr cells passes data to OJS cells.
+- Mixes with other engines' cells. `ojs_define()` passes data to OJS cells
+  only from R, with knitr running before this engine (see below).
 - **Live preview**: with the preview component, cells run in `q2 preview` and
   Quarto Hub, and update as you edit, keeping state (like a slider's value)
   across edits.
@@ -114,7 +115,14 @@ loads Observable notebooks (`import {chart} from "@d3/bar-chart"`), as it did
 in Quarto 1; use `require("d3-array@3")` (UMD packages) or
 `import("https://…")` for npm packages.
 
-### Data from R
+### Data from other languages
+
+`ojs_define()` works only from **R, with knitr listed before this engine**:
+`engine: [knitr, ojs]`. q2 defines it for R and doesn't yet for Python or
+Julia; see [quarto-dev/q2#1702](https://github.com/quarto-dev/q2/issues/1702)
+and [#7](https://github.com/jimjam-slam/q2-ojs/issues/7).
+
+#### R
 
 ````markdown
 ---
@@ -131,8 +139,46 @@ const rows = transpose(cars);
 ````
 
 As in Quarto 1, data frames arrive column-oriented and `transpose()` turns them
-into rows. **The `engine: [knitr, ojs]` line is required** for `ojs_define`:
-see the known gaps below.
+into rows. **The `engine: [knitr, ojs]` line is required.** Without it, R
+fails with `could not find function "ojs_define"`: q2 only defines
+`ojs_define()` when knitr sees an `{ojs}` cell, and by default this engine runs
+first, so q2 has already laid that cell out.
+
+#### Python and Julia
+
+Python and OJS cells work together in one document, in any engine order, but
+q2's Jupyter engine doesn't define `ojs_define()`, as Quarto 1's did. Calling
+it fails with `NameError: name 'ojs_define' is not defined`. This extension
+doesn't provide it either. If you need it before q2 does, a cell like this one
+defines a stand-in in your own document, writing the same payload R's
+`ojs_define()` writes:
+
+````markdown
+```{python}
+#| echo: false
+import json
+from IPython.display import HTML, display
+
+def ojs_define(**values):
+    payload = {"contents": [{"name": name, "value": value} for name, value in values.items()]}
+    # Keep "</script>" in a value from ending the element early.
+    text = json.dumps(payload).replace("</", "<\\/")
+    display(HTML(f'<script type="ojs-define">{text}</script>'))
+```
+
+```{python}
+ojs_define(temperatures = {"day": [1, 2, 3], "celsius": [12.5, 19.0, 23.25]})
+```
+
+```{ojs}
+const rows = transpose(temperatures);
+```
+````
+
+It needs no `engine:` line. Values must be JSON-serializable, so convert a
+pandas data frame first; `df.to_dict(orient="list")` gives the column-oriented
+shape R sends, which `transpose()` turns into rows (not tested here). Julia
+would need the same kind of stand-in, but hasn't been tried.
 
 ### Live preview (optional)
 
@@ -187,11 +233,17 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
 
 **Needs a small q2 change to fix:**
 
-- **`ojs_define` from R needs `engine: [knitr, ojs]`.** Without that line, R
-  fails with `could not find function "ojs_define"`.
-- **`ojs_define` from Python or Julia isn't available.** Quarto 1 installed it
-  into Jupyter kernels; q2's Jupyter engine doesn't. (Not tested: Jupyter
-  wasn't available here.)
+- **`ojs_define` works only from R, and only with `engine: [knitr, ojs]`.**
+  ([quarto-dev/q2#1702](https://github.com/quarto-dev/q2/issues/1702),
+  [#7](https://github.com/jimjam-slam/q2-ojs/issues/7))
+  - R: q2 defines `ojs_define()` only when a regex finds an `{ojs}` fence in
+    knitr's input, which in an implicit engine order has already been laid
+    out. Without the line, R fails with `could not find function "ojs_define"`.
+  - Python and Julia: Quarto 1 defined it in Jupyter kernels with its setup
+    code. q2's Jupyter engine runs setup code in each kernel too
+    (`jupyter_setup_code`), but it doesn't include `ojs_define`, and an
+    extension can't add to it. A document can define a stand-in itself (see
+    above). Julia hasn't been tried.
 - **`output: false` and `include: false` rely on a workaround.** q2 drops all
   of a hidden cell's outputs, for every engine, but an OJS cell's output is the
   compiled code the page runs. So the engine attaches a hidden cell's code to

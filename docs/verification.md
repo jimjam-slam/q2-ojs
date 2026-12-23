@@ -14,7 +14,8 @@ examples, the live-preview table and the preview error cases were not.
 
 - q2 nightly `2.0.55-nightly.20261220` (earlier, `0.36.0-nightly.20261024`, built from `ab976ef21`) and Node 24.22.1 in `.tools/`.
 - Notebook Kit 2.8.0, d3-require 1.3.0, esbuild 0.28.2, jsdom 26.1.0 (pinned in `package.json`).
-- R 4.5.2 with knitr 1.51 and rmarkdown 2.31. Jupyter isn't installed, so nothing here exercises Python or Julia.
+- R 4.5.2 with knitr 1.51 and rmarkdown 2.31.
+- Python 3.15.2 with ipykernel 7.4.0 and jupyter_client 8.10.0, in a virtualenv (`.tools/jupyter-venv`, its `bin/` first on `PATH` so q2 finds the kernel). No Julia. The preview error cases below predate it.
 - Environment for every command below:
 
   ```bash
@@ -119,3 +120,14 @@ q2 presents the engine's record on every route checked: `q2 render`, `q2 preview
 | Quarto Hub, `--ui editor` without `--allow-edit` | No re-run: edits stay in the browser, so edited cells stay raw |
 | `render-components:` in `_quarto.yml` instead of front matter | Ignored by live preview: the page showed the engine's static outputs, inert |
 | `ojs_define` without `engine: [knitr, ojs]` | Still fails: `could not find function "ojs_define"` |
+
+## Python and `ojs_define` (q2 `2.0.55-nightly.20261220`)
+
+| Check | Observed |
+|---|---|
+| Python and OJS cells, no `engine:` line, `[jupyter, ojs]` and `[ojs, jupyter]` | All three rendered with Python's output and the OJS cell |
+| `ojs_define(numbers = [1, 2, 3])` in a Python cell | The render failed: `NameError: name 'ojs_define' is not defined` |
+| A Python cell defining `ojs_define` that displays `<script type="ojs-define">` (the README's stand-in), no `engine:` line | The payload landed in the cell's output; in the browser `transpose(temperatures)` gave three rows, and a string containing `</script>` came through intact; the payload's output took no space |
+| The stand-in in a `.qmd` under `_extensions/ojs/`, pulled in with `{{< include >}}` | Worked the same, and the hidden setup cell's source wasn't on the page |
+| The engine returning markdown with an extra Python cell | Ignored: q2 builds the page from the record and the original source, so an engine can't add cells |
+| R: what knitr's input holds | With no `engine:` line, q2 has already laid out the OJS cell (```` ```{.ojs .cell-code} ```` and the engine's output), so q2's `needs_ojs` regex for ```` ```{ojs ```` finds nothing and `ojs_define` isn't defined; with `engine: [knitr, ojs]` knitr sees the original fence |
