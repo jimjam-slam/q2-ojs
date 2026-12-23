@@ -1,0 +1,25 @@
+---
+title: Hidden cells
+render-components:
+  - \_extensions/ojs/dist/ojs-preview.tsx
+execute:
+  include: false
+---
+
+Every cell below is hidden by the document's `execute: include: false`,
+except the last, which opts back in.
+
+```{ojs}
+const n = 6;
+```
+
+```{ojs}
+//| output: false
+const squared = n * n;
+```
+
+```{ojs}
+//| include: true
+//| echo: false
+display(`n squared is ${squared}`);
+```

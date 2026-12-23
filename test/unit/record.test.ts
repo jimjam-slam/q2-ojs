@@ -115,7 +115,7 @@ test("a cell core assigned is still checked against what the engine found", () =
   assert.throws(() => executeOjs(ms, "doc.qmd", { units: owned, presentedBy: "core" }), /scanners disagree/);
 });
 
-// ── cells whose outputs core drops (output: false, include: false) ────────
+// ── cells core hides (output: false, include: false) ──────────────────────
 
 const keysOf = (cell: { outputs: { data: { "text/html": string[] } }[] }) =>
   cell.outputs.map((o) => {
@@ -130,36 +130,42 @@ const HIDDEN_DOC = [
 ].join("\n\n");
 const hiddenUnits = [unit(1, "ojs"), unit(6, "ojs"), unit(10, "ojs")];
 
-test("a cell core hides gets no outputs; a visible cell carries its definitions, not displayed", () => {
+test("recordInfo asks core to hide outputs instead of dropping them", () => {
+  assert.equal(recordInfo().hidesOutputInsteadOfDropping, true);
+});
+
+test("a hidden cell keeps its own outputs, marked not to display", () => {
   const analysis = analyzeDocument(HIDDEN_DOC, locate);
-  const [a, , b] = analysis.pieces.map((ps) => ps[0].key);
+  const [a, shown, b] = analysis.pieces.map((ps) => ps[0].key);
   const nb = buildNotebook(analysis, hiddenUnits, "doc.qmd");
-  assert.deepEqual(nb.cells[0].outputs, []);
-  assert.deepEqual(nb.cells[2].outputs, []);
-  // The next visible cell carries `a`; `b` has none after it, so the previous one does.
-  const own = analysis.pieces[1][0].key;
-  assert.deepEqual(keysOf(nb.cells[1]), [`${own}/true`, `${a}/false`, `${b}/false`]);
-  // Carried outputs sit after the carrier's own, and every output has an anchor.
-  assert.deepEqual(nb.cells[1].metadata.quarto.output_anchors, [1, 1, 1]);
+  assert.deepEqual(nb.cells.map(keysOf), [[`${a}/false`], [`${shown}/true`], [`${b}/false`]]);
+  assert.deepEqual(nb.cells.map((c) => c.metadata.quarto.output_anchors), [[1], [1], [1]]);
+});
+
+test("every expression of a hidden version 1 block keeps its output", () => {
+  const doc = "```{ojs}\n//| output: false\na = 1\nb = a + 1\n```\n";
+  const nb = buildNotebook(analyzeDocument(doc, locate, { version: 1 }), [unit(1, "ojs")], "doc.qmd");
+  assert.deepEqual(nb.cells[0].outputs.length, 2);
+  assert.ok(keysOf(nb.cells[0]).every((k) => k.endsWith("/false")));
 });
 
 test("the document's execute scope hides cells too, and a cell's own option wins", () => {
   const doc = "```{ojs}\nconst a = 1;\n```\n\n```{ojs}\n//| output: true\ndisplay(a);\n```\n";
   const analysis = analyzeDocument(doc, locate);
   const nb = buildNotebook(analysis, [unit(1, "ojs"), unit(5, "ojs")], "doc.qmd", { output: false });
-  assert.deepEqual(nb.cells[0].outputs, []);
-  assert.equal(nb.cells[1].outputs.length, 2);
+  assert.deepEqual(nb.cells.map((c) => keysOf(c).map((k) => k.split("/")[1])), [["false"], ["true"]]);
 });
 
-test("with no visible cell, hidden cells have nowhere to go", () => {
+test("with every cell hidden, each still keeps its outputs", () => {
   const doc = "```{ojs}\nconst a = 1;\n```\n";
   const nb = buildNotebook(analyzeDocument(doc, locate), [unit(1, "ojs")], "doc.qmd", { include: false });
-  assert.deepEqual(nb.cells[0].outputs, []);
+  assert.deepEqual(keysOf(nb.cells[0]).map((k) => k.split("/")[1]), ["false"]);
 });
 
 test("execute reads the scope from the format", () => {
   const ms = { value: HIDDEN_DOC.replace("//| output: false\n", ""), map: () => undefined } as never;
   const options = { units: hiddenUnits, presentedBy: "core", format: { execute: { output: false } } };
   const result = executeOjs(ms, "doc.qmd", options) as Record<string, any>;
-  assert.ok(result.notebook.cells.every((c: { outputs: unknown[] }) => c.outputs.length === 0));
+  const flags = result.notebook.cells.flatMap((c: any) => keysOf(c).map((k: string) => k.split("/")[1]));
+  assert.deepEqual(flags, ["false", "false", "false"]);
 });

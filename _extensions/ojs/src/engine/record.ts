@@ -6,6 +6,11 @@
  * Each output is one `text/html` display: a `.ojs-cell` wrapper holding the
  * `.ojs-output` host and the compiled definition (`script.ojs-def`), which the
  * page runtime reconciles (design D3).
+ *
+ * The output is the cell's code, so a cell with `output: false` or
+ * `include: false` must keep it to run. The record declares
+ * `hidesOutputInsteadOfDropping`, so core keeps those outputs and hides them
+ * (quarto-dev/q2#1676) instead of dropping them.
  */
 
 import { booleanOption } from "../shared/cell.ts";
@@ -74,32 +79,18 @@ export function executeScope(options: object): ExecuteScope {
 }
 
 /**
- * Whether core's presenter will drop every output of cell `i`: `output: false`
- * or `include: false`, on the cell or in the document's `execute:` scope. Core
- * always enforces these, but an OJS cell's output is also where its
- * definition lives, and a hidden cell must still run (as in Quarto 1).
+ * Whether core will hide every output of cell `i`: `output: false` or
+ * `include: false`, on the cell or in the document's `execute:` scope. The
+ * outputs are then marked not to display, so the runtime runs the cell
+ * without rendering values nobody sees.
  */
-function outputsDropped(analysis: Analysis, i: number, scope: ExecuteScope): boolean {
+function outputsHidden(analysis: Analysis, i: number, scope: ExecuteScope): boolean {
   const flag = (key: string) => {
     const own = analysis.parsed[i].options[key];
     if (typeof own === "boolean") return own;
     return typeof scope[key] === "boolean" ? (scope[key] as boolean) : true;
   };
   return !flag("output") || !flag("include");
-}
-
-/**
- * For each cell whose outputs core drops, the cell that carries its
- * definitions instead: the next cell whose outputs reach the page, else the
- * previous one. `undefined` when no cell's outputs reach the page.
- */
-function carriers(dropped: readonly boolean[]): (number | undefined)[] {
-  return dropped.map((d, i) => {
-    if (!d) return i;
-    for (let j = i + 1; j < dropped.length; j++) if (!dropped[j]) return j;
-    for (let j = i - 1; j >= 0; j--) if (!dropped[j]) return j;
-    return undefined;
-  });
 }
 
 /** nbformat stores text as a list of lines, each but the last keeping its newline. */
@@ -121,21 +112,12 @@ export function buildNotebook(analysis: Analysis, units: readonly WireUnit[], fi
         `the scanners disagree, so no record can be built`,
     );
   }
-  // A cell whose outputs core drops still has to run, so its definitions ride on a
-  // visible cell's outputs, marked not to display. Its own outputs are left empty.
-  const dropped = analysis.cells.map((_, i) => outputsDropped(analysis, i, scope));
-  const carrier = carriers(dropped);
   const cells = analysis.cells.map((cell, i) => {
     const pieces = analysis.pieces[i];
+    const hidden = outputsHidden(analysis, i, scope);
     // One output per top-level expression; each follows the lines of its own
     // expression, counted in the body without its `//|` option lines.
-    const own = dropped[i] ? [] : pieces.map((piece) => ({ html: outputHtml(analysis, i, piece), anchor: piece.endLine + 1 }));
-    // Carried definitions go after the cell's own outputs.
-    const end = pieces[pieces.length - 1].endLine + 1;
-    const carried = analysis.cells.flatMap((_, h) =>
-      h !== i && carrier[h] === i ? analysis.pieces[h].map((piece) => ({ html: outputHtml(analysis, h, piece, true), anchor: end })) : [],
-    );
-    const outputs = [...own, ...carried];
+    const outputs = pieces.map((piece) => ({ html: outputHtml(analysis, i, piece, hidden), anchor: piece.endLine + 1 }));
     return {
       cell_type: "code",
       id: String(i + 1),
@@ -173,5 +155,8 @@ export function recordInfo() {
     // As in Quarto 1, each source expression is followed by its own output. Core reads this
     // as the engine's default; an author can still turn it off with `output-interleave: false`.
     interleavesOutput: true,
+    // Outputs are the cells' code, so `output: false` and `include: false` must hide them, not
+    // drop them, or the cells wouldn't run (quarto-dev/q2#1676).
+    hidesOutputInsteadOfDropping: true,
   };
 }

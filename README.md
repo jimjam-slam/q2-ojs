@@ -9,7 +9,7 @@ which asked whether OJS could live entirely in a third-party extension. It can,
 with the gaps listed below.
 
 > [!WARNING]
-> Built against a q2 nightly (`2.0.55-nightly.20261220`). q2 is pre-release and
+> Built against a q2 nightly (`2.0.56-nightly.20261223`). q2 is pre-release and
 > its extension surfaces are changing.
 
 ## What it does
@@ -49,10 +49,11 @@ with the gaps listed below.
 
 ## Requirements
 
-- A q2 that lets an extension claim `{ojs}` cells
-  ([quarto-dev/q2#1646](https://github.com/quarto-dev/q2/pull/1646)): nightly
-  `2.0.55-nightly.20261220` or later. With an older q2, `{ojs}` cells stay
-  code blocks.
+- q2 `2.0.55` or later. It lets an extension claim `{ojs}` cells
+  ([quarto-dev/q2#1646](https://github.com/quarto-dev/q2/pull/1646)) and keep
+  the code of `output: false` and `include: false` cells
+  ([quarto-dev/q2#1676](https://github.com/quarto-dev/q2/pull/1676)). With an
+  older q2, `{ojs}` cells stay code blocks, or hidden cells don't run.
 - Node.js 24 or newer, which q2 uses to run TypeScript engines. Point
   `QUARTO_NODE` at it if it isn't first on your `PATH`.
 
@@ -244,12 +245,6 @@ jsDelivr (pinned to 2.8.0), so live preview needs the network at that point.
     (`jupyter_setup_code`), but it doesn't include `ojs_define`, and an
     extension can't add to it. A document can define a stand-in itself (see
     above). Julia hasn't been tried.
-- **`output: false` and `include: false` rely on a workaround.** q2 drops all
-  of a hidden cell's outputs, for every engine, but an OJS cell's output is the
-  compiled code the page runs. So the engine attaches a hidden cell's code to
-  the nearest visible cell instead. If a document has no visible cell, its
-  hidden cells don't run; in live preview, while you edit the cell that carries
-  them, they're missing until the engine runs again.
 - **Errors are all-or-nothing at render time.** q2 drops warnings from
   TypeScript engines, so the engine can't report a problem without failing the
   render.
